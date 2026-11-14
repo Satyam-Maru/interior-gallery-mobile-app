@@ -24,11 +24,11 @@ api.interceptors.request.use((config) => {
 
   const method = (config.method ?? 'get').toLowerCase();
 
-  if (method === 'get' || method === 'delete') {
-    // Append as a query param
-    config.params = { ...config.params, company_id: _companyId };
-  } else {
-    // Merge into JSON body for POST / PUT / PATCH
+  // Always send as a query param: PUT/DELETE/GET handlers read it from the query string
+  config.params = { ...config.params, company_id: _companyId };
+
+  if (method !== 'get' && method !== 'delete') {
+    // Also merge into JSON body for POST / PUT / PATCH (create schemas require it in the body)
     if (config.data && typeof config.data === 'object') {
       config.data = { ...config.data, company_id: _companyId };
     } else if (!config.data) {
