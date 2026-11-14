@@ -65,6 +65,15 @@ export interface Translations {
   searchProducts: string;
   category: string;
   allCategories: string;
+  sortByPrice: string;
+  priceLowToHigh: string;
+  priceHighToLow: string;
+  size: string;
+  sizeOptional: string;
+  sortBySize: string;
+  sizeSmallToLarge: string;
+  sizeLargeToSmall: string;
+  enterBothSizes: string;
   filterCategory: string;
   editProduct: string;
   newProduct: string;
@@ -250,6 +259,15 @@ export const translations: Record<Language, Translations> = {
     searchProducts: 'Search products...',
     category: 'Category',
     allCategories: 'All Categories',
+    sortByPrice: 'Sort by price:',
+    priceLowToHigh: 'Low → High',
+    priceHighToLow: 'High → Low',
+    size: 'Size',
+    sizeOptional: 'Size (optional)',
+    sortBySize: 'Sort by size:',
+    sizeSmallToLarge: 'Small → Large',
+    sizeLargeToSmall: 'Large → Small',
+    enterBothSizes: 'Enter both values for size',
     filterCategory: 'Filter Category',
     editProduct: 'Edit Product',
     newProduct: 'New Product',
@@ -434,6 +452,15 @@ export const translations: Record<Language, Translations> = {
     searchProducts: 'પ્રોડક્ટ્ શોધો...',
     category: 'શ્રેણી',
     allCategories: 'બધી શ્રેણીઓ',
+    sortByPrice: 'કિંમત પ્રમાણે ગોઠવો:',
+    priceLowToHigh: 'ઓછી → વધુ',
+    priceHighToLow: 'વધુ → ઓછી',
+    size: 'માપ',
+    sizeOptional: 'માપ (વૈકલ્પિક)',
+    sortBySize: 'માપ પ્રમાણે ગોઠવો:',
+    sizeSmallToLarge: 'નાનું → મોટું',
+    sizeLargeToSmall: 'મોટું → નાનું',
+    enterBothSizes: 'માપ માટે બંને કિંમતો દાખલ કરો',
     filterCategory: 'શ્રેણી ફિલ્ટર',
     editProduct: 'પ્રોડક્ટ સંપાદિત કરો',
     newProduct: 'નવું પ્રોડક્ટ્',

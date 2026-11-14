@@ -7,7 +7,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createMaterialTopTabNavigator, MaterialTopTabBarProps } from '@react-navigation/material-top-tabs';
 import { theme } from './src/theme';
-import { LayoutDashboard, Package, Receipt, History as HistoryIcon, Users } from 'lucide-react-native';
+import { LayoutDashboard, Package, IndianRupee, History as HistoryIcon, Users } from 'lucide-react-native';
 import Toast, { BaseToast, ErrorToast, InfoToast } from 'react-native-toast-message';
 import { LanguageProvider, useLanguage } from './src/context/LanguageContext';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -235,7 +235,7 @@ function MainTabs({ company, onSwitchCompany }: { company: string; onSwitchCompa
         component={StockEntryScreen} 
         options={{
           tabBarLabel: t.tabStock,
-          tabBarIcon: ({ color }) => <Receipt size={22} color={color} />,
+          tabBarIcon: ({ color }) => <IndianRupee size={22} color={color} />,
         }}
       />
       <Tab.Screen 

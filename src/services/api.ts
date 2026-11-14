@@ -138,6 +138,7 @@ export const ProductService = {
     name: string;
     code?: string;
     unit?: string;
+    size?: string | null;
     price: number;
     quantity: number;
     category_id: number;
@@ -146,6 +147,7 @@ export const ProductService = {
     name?: string;
     code?: string;
     unit?: string;
+    size?: string | null;
     price?: number;
     quantity?: number;
     category_id?: number;

@@ -22,6 +22,8 @@ const ProductsScreen = () => {
   const [newProductCode, setNewProductCode] = useState('');
   const [newUnit, setNewUnit] = useState('');
   const [newPrice, setNewPrice] = useState('');
+  const [sizeW, setSizeW] = useState('');
+  const [sizeH, setSizeH] = useState('');
   const [newQuantity, setNewQuantity] = useState('0');
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(null);
   const [newCategoryName, setNewCategoryName] = useState('');
@@ -33,8 +35,10 @@ const ProductsScreen = () => {
   const [mainSearchQuery, setMainSearchQuery] = useState('');
   const [filterCategoryId, setFilterCategoryId] = useState<number | null>(null);
   const [showFilterModal, setShowFilterModal] = useState(false);
+  const [priceSort, setPriceSort] = useState<'asc' | 'desc' | null>(null);
+  const [sizeSort, setSizeSort] = useState<'asc' | 'desc' | null>(null);
 
-  const commonUnits = ['pcs', 'kg', 'meter'];
+  const commonUnits = ['pcs', 'kg', 'meter', 'foot', 'inch'];
 
   useEffect(() => {
     const backAction = () => {
@@ -89,11 +93,14 @@ const ProductsScreen = () => {
 
   const handleEditProduct = (product: any) => {
     setEditingProduct(product);
-    setNewName(product.name);
+    setNewName(product.raw_name ?? product.name);
     setUseProductCode(!!product.code);
     setNewProductCode(product.code || '');
     setNewUnit(product.unit || '');
     setNewPrice(product.price.toString());
+    const [w, h] = (product.size || '').split(',');
+    setSizeW(w || '');
+    setSizeH(h || '');
     setNewQuantity(product.quantity.toString());
     setSelectedCategoryId(product.category_id);
     setNewCategoryName('');
@@ -140,6 +147,19 @@ const ProductsScreen = () => {
       return;
     }
 
+    const w = sizeW.trim();
+    const h = sizeH.trim();
+    const numRe = /^\d+(\.\d+)?$/;
+    if ((w || h) && !(numRe.test(w) && numRe.test(h))) {
+      Toast.show({
+        type: 'error',
+        text1: t.validationError,
+        text2: t.enterBothSizes,
+      });
+      return;
+    }
+    const sizeValue = w && h ? `${w},${h}` : null;
+
     if (!selectedCategoryId && !newCategoryName.trim()) {
       Toast.show({
         type: 'error',
@@ -162,6 +182,7 @@ const ProductsScreen = () => {
         name: newName.trim(),
         code: useProductCode ? newProductCode.trim() : '',
         unit: newUnit.trim() || undefined,
+        size: sizeValue,
         price: priceNum,
         quantity: qtyNum,
         category_id: finalCategoryId!,
@@ -204,6 +225,8 @@ const ProductsScreen = () => {
     setNewProductCode('');
     setNewUnit('');
     setNewPrice('');
+    setSizeW('');
+    setSizeH('');
     setNewQuantity('0');
     setSelectedCategoryId(null);
     setNewCategoryName('');
@@ -218,6 +241,20 @@ const ProductsScreen = () => {
     const matchesSearch = p.name.toLowerCase().includes(mainSearchQuery.toLowerCase());
     const matchesCategory = filterCategoryId === null || p.category_id === filterCategoryId;
     return matchesSearch && matchesCategory;
+  }).sort((a, b) => {
+    if (sizeSort !== null) {
+      // Products without a size always go last
+      if (!a.size && !b.size) return 0;
+      if (!a.size) return 1;
+      if (!b.size) return -1;
+      const [aw, ah] = a.size.split(',').map(parseFloat);
+      const [bw, bh] = b.size.split(',').map(parseFloat);
+      const diff = aw !== bw ? aw - bw : ah - bh;
+      return sizeSort === 'asc' ? diff : -diff;
+    }
+    if (priceSort === null) return 0;
+    const diff = parseFloat(a.price) - parseFloat(b.price);
+    return priceSort === 'asc' ? diff : -diff;
   });
 
   if (loading) {
@@ -269,6 +306,39 @@ const ProductsScreen = () => {
           <ChevronDown size={16} color={filterCategoryId !== null ? '#FFF' : theme.colors.textSecondary} />
         </TouchableOpacity>
       </View>
+
+      <View style={styles.sortRow}>
+        <Text style={styles.sortLabel}>{t.sortByPrice}</Text>
+        <TouchableOpacity
+          style={[styles.chip, priceSort === 'asc' && styles.activeChip]}
+          onPress={() => { setSizeSort(null); setPriceSort(priceSort === 'asc' ? null : 'asc'); }}
+        >
+          <Text style={[styles.chipText, priceSort === 'asc' && styles.activeChipText]}>{t.priceLowToHigh}</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.chip, priceSort === 'desc' && styles.activeChip]}
+          onPress={() => { setSizeSort(null); setPriceSort(priceSort === 'desc' ? null : 'desc'); }}
+        >
+          <Text style={[styles.chipText, priceSort === 'desc' && styles.activeChipText]}>{t.priceHighToLow}</Text>
+        </TouchableOpacity>
+      </View>
+      {products.some(p => p.size) && (
+        <View style={[styles.sortRow, { marginTop: 8 }]}>
+          <Text style={styles.sortLabel}>{t.sortBySize}</Text>
+          <TouchableOpacity
+            style={[styles.chip, sizeSort === 'asc' && styles.activeChip]}
+            onPress={() => { setPriceSort(null); setSizeSort(sizeSort === 'asc' ? null : 'asc'); }}
+          >
+            <Text style={[styles.chipText, sizeSort === 'asc' && styles.activeChipText]}>{t.sizeSmallToLarge}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.chip, sizeSort === 'desc' && styles.activeChip]}
+            onPress={() => { setPriceSort(null); setSizeSort(sizeSort === 'desc' ? null : 'desc'); }}
+          >
+            <Text style={[styles.chipText, sizeSort === 'desc' && styles.activeChipText]}>{t.sizeLargeToSmall}</Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       <FlatList
         data={filteredProducts}
@@ -400,6 +470,29 @@ const ProductsScreen = () => {
                       </TouchableOpacity>
                     ))}
                   </ScrollView>
+                </View>
+
+                <View style={styles.inputGroup}>
+                  <Text style={styles.label}>{t.sizeOptional}</Text>
+                  <View style={styles.sizeInputRow}>
+                    <TextInput
+                      style={[styles.input, { flex: 1 }]}
+                      placeholder="0"
+                      keyboardType="decimal-pad"
+                      value={sizeW}
+                      onChangeText={setSizeW}
+                      placeholderTextColor={theme.colors.textSecondary}
+                    />
+                    <Text style={styles.sizeX}>x</Text>
+                    <TextInput
+                      style={[styles.input, { flex: 1 }]}
+                      placeholder="0"
+                      keyboardType="decimal-pad"
+                      value={sizeH}
+                      onChangeText={setSizeH}
+                      placeholderTextColor={theme.colors.textSecondary}
+                    />
+                  </View>
                 </View>
 
                 <View style={styles.row}>
@@ -636,6 +729,27 @@ const styles = StyleSheet.create({
     marginLeft: 12,
     ...theme.typography.body,
     color: theme.colors.text,
+  },
+  sortRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: theme.spacing.lg,
+  },
+  sortLabel: {
+    ...theme.typography.caption,
+    color: theme.colors.textSecondary,
+    fontWeight: '600',
+  },
+  sizeInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  sizeX: {
+    ...theme.typography.body,
+    color: theme.colors.textSecondary,
+    fontWeight: '700',
   },
   categoryDropdown: {
     flex: 1.2,
