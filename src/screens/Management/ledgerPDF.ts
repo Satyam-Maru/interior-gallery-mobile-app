@@ -61,7 +61,8 @@ function vchType(type: string): string {
     case 'sell_return':     return 'Credit Note';
     case 'purchase':        return 'Purchase';
     case 'purchase_return': return 'Debit Note';
-    case 'payment':         return 'Payment';
+    case 'payment':         return 'Payment Rcvd';
+    case 'payment_send':    return 'Payment Sent';
     case 'discount':        return 'Discount';
     default:                return type;
   }
@@ -71,19 +72,18 @@ function vchType(type: string): string {
 // Particulars label (To / By style)
 // ─────────────────────────────────────────────────────────────────────────────
 
+function formatPaymentModeLabel(mode?: string | null): string {
+  const normalized = mode?.toLowerCase().trim();
+  if (normalized === 'upi') return 'UPI';
+  if (normalized === 'cheque') return 'Cheque';
+  if (normalized === 'bank_transfer' || normalized === 'bank transfer') return 'Bank Transfer';
+  return 'cash';
+}
+
 function particulars(entry: LedgerEntry): string {
-  if (entry.type === 'payment') {
-    const mode = entry.payment_mode?.toLowerCase().trim();
-    let modeText = 'By cash';
-    if (mode === 'upi') {
-      modeText = 'By UPI';
-    } else if (mode === 'cheque') {
-      modeText = 'By Cheque';
-    } else if (mode === 'bank_transfer' || mode === 'bank transfer') {
-      modeText = 'By Bank Transfer';
-    } else if (entry.label && entry.label !== 'Payment' && entry.label !== 'Payment Received') {
-      modeText = entry.label.startsWith('By ') ? entry.label : `By ${entry.label}`;
-    }
+  if (entry.type === 'payment' || entry.type === 'payment_send') {
+    const prefix = entry.type === 'payment_send' ? 'To' : 'By';
+    const modeText = `${prefix} ${formatPaymentModeLabel(entry.payment_mode)}`;
     return `${modeText}${entry.note ? ` (${entry.note})` : ''}`;
   }
   if (entry.type === 'discount') {

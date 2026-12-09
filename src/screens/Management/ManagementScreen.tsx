@@ -14,8 +14,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { theme } from '../../theme';
 import { Users, Plus, Search, X, Layers, Edit2, RotateCw, BookOpen } from 'lucide-react-native';
 import { PartyService, CategoryService } from '../../services/api';
-import PartyLedgerModal from './PartyLedgerModal';
-import AllPartiesLedgerModal from './AllPartiesLedgerModal';
+import LedgerHubModal from './LedgerHubModal';
 import Toast from 'react-native-toast-message';
 import { useLanguage } from '../../context/LanguageContext';
 
@@ -31,9 +30,7 @@ const ManagementScreen = () => {
   const [showAddModal, setShowAddModal] = useState(false);
 
   // Ledger state
-  const [ledgerParty, setLedgerParty] = useState<{ id: number; name: string } | null>(null);
-  const [showLedger, setShowLedger] = useState(false);
-  const [showAllLedger, setShowAllLedger] = useState(false);
+  const [showLedgerHub, setShowLedgerHub] = useState(false);
 
   // Form State
   const [editingItem, setEditingItem] = useState<any>(null);
@@ -157,17 +154,6 @@ const ManagementScreen = () => {
         </View>
       </View>
       <View style={styles.actions}>
-        {activeTab === 'party' && (
-          <TouchableOpacity
-            style={styles.actionButton}
-            onPress={() => {
-              setLedgerParty({ id: item.id, name: item.name });
-              setShowLedger(true);
-            }}
-          >
-            <BookOpen size={18} color={theme.colors.accent} />
-          </TouchableOpacity>
-        )}
         <TouchableOpacity style={styles.actionButton} onPress={() => handleEditItem(item)}>
           <Edit2 size={18} color={theme.colors.textSecondary} />
         </TouchableOpacity>
@@ -179,19 +165,9 @@ const ManagementScreen = () => {
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
         <Text style={styles.title} numberOfLines={1} ellipsizeMode="tail">{t.management}</Text>
-        <View style={styles.headerRightActions}>
-          <TouchableOpacity
-            style={styles.allLedgerHeaderBtn}
-            onPress={() => setShowAllLedger(true)}
-            activeOpacity={0.7}
-          >
-            <BookOpen size={15} color="#FFF" />
-            <Text style={styles.allLedgerHeaderBtnText}>All Ledgers</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.refreshButton} onPress={fetchData} activeOpacity={0.7}>
-            <RotateCw size={18} color={theme.colors.primary} />
-          </TouchableOpacity>
-        </View>
+        <TouchableOpacity style={styles.refreshButton} onPress={fetchData} activeOpacity={0.7}>
+          <RotateCw size={18} color={theme.colors.primary} />
+        </TouchableOpacity>
       </View>
 
       <View style={styles.tabContainer}>
@@ -212,11 +188,28 @@ const ManagementScreen = () => {
                   <Layers size={20} color={activeTab === tab ? '#FFF' : theme.colors.primary} />
                 )}
               </View>
-              <Text style={[styles.tabButtonText, activeTab === tab && styles.activeTabButtonText]}>
+              <Text
+                style={[styles.tabButtonText, activeTab === tab && styles.activeTabButtonText]}
+                numberOfLines={1}
+              >
                 {tab === 'party' ? t.parties : t.categories}
               </Text>
             </TouchableOpacity>
           ))}
+          <TouchableOpacity
+            style={[styles.tabButton, showLedgerHub && styles.activeTabButton]}
+            onPress={() => setShowLedgerHub(true)}
+          >
+            <View style={styles.tabIcon}>
+              <BookOpen size={20} color={showLedgerHub ? '#FFF' : theme.colors.primary} />
+            </View>
+            <Text
+              style={[styles.tabButtonText, showLedgerHub && styles.activeTabButtonText]}
+              numberOfLines={1}
+            >
+              {t.ledger}
+            </Text>
+          </TouchableOpacity>
         </View>
       </View>
 
@@ -271,7 +264,7 @@ const ManagementScreen = () => {
           style={styles.modalBackdrop}
         >
           <TouchableOpacity
-            style={StyleSheet.absoluteFillObject}
+            style={StyleSheet.absoluteFill}
             activeOpacity={1}
             onPress={handleCloseModal}
           />
@@ -331,17 +324,10 @@ const ManagementScreen = () => {
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* Party Ledger Modal */}
-      <PartyLedgerModal
-        visible={showLedger}
-        party={ledgerParty}
-        onClose={() => setShowLedger(false)}
-      />
-
-      {/* All Parties Ledger Modal */}
-      <AllPartiesLedgerModal
-        visible={showAllLedger}
-        onClose={() => setShowAllLedger(false)}
+      {/* Ledger Hub Modal */}
+      <LedgerHubModal
+        visible={showLedgerHub}
+        onClose={() => setShowLedgerHub(false)}
       />
     </SafeAreaView>
   );
@@ -367,31 +353,6 @@ const styles = StyleSheet.create({
     color: theme.colors.text,
     flex: 1,
     flexShrink: 1,
-  },
-  headerRightActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flexShrink: 0,
-  },
-  allLedgerHeaderBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: theme.colors.primary,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: theme.borderRadius.sm,
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.15,
-    shadowRadius: 2,
-  },
-  allLedgerHeaderBtnText: {
-    color: '#FFF',
-    fontSize: 12,
-    fontWeight: '700',
   },
   refreshButton: {
     width: 36,
@@ -422,11 +383,12 @@ const styles = StyleSheet.create({
   },
   tabGrid: {
     flexDirection: 'row',
-    gap: 12,
+    gap: 10,
   },
   tabButton: {
     flex: 1,
     paddingVertical: 14,
+    paddingHorizontal: 6,
     borderRadius: theme.borderRadius.md,
     backgroundColor: theme.colors.surface,
     borderWidth: 1,
@@ -443,6 +405,7 @@ const styles = StyleSheet.create({
     borderColor: theme.colors.primary,
   },
   tabButtonText: {
+    fontSize: 13,
     fontWeight: '600',
     color: theme.colors.textSecondary,
   },

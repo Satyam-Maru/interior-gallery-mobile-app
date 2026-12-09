@@ -89,11 +89,13 @@ export interface BillFilters {
   entity_id?: number | string;
   startDate?: string;
   endDate?: string;
+  limit?: number;
+  offset?: number;
 }
 
 export interface CreatePartyTransactionPayload {
   party_id: number;
-  type: 'payment' | 'discount';
+  type: 'payment' | 'payment_send' | 'discount';
   amount: number;
   payment_mode?: 'cash' | 'upi' | 'cheque' | 'bank_transfer' | string;
   transaction_date?: string;

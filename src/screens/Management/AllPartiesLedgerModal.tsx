@@ -10,7 +10,7 @@ import {
   TextInput,
   Platform,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import Toast from 'react-native-toast-message';
 import {
@@ -320,9 +320,6 @@ const AllPartiesLedgerModal: React.FC<Props> = ({ visible, onClose }) => {
               <ChevronDown size={16} color={theme.colors.textSecondary} />
             )}
             <Text style={styles.monthTitle}>{group.monthLabel}</Text>
-            <View style={styles.partyCountBadge}>
-              <Text style={styles.partyCountText}>{group.parties.length} parties</Text>
-            </View>
           </View>
           <View style={styles.monthSummary}>
             <Text style={[styles.monthAmount, styles.debitText]}>
@@ -358,8 +355,14 @@ const AllPartiesLedgerModal: React.FC<Props> = ({ visible, onClose }) => {
   };
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <View style={[styles.container, { paddingTop: insets.top }]}>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle="fullScreen"
+      statusBarTranslucent
+      onRequestClose={onClose}
+    >
+      <SafeAreaView style={styles.container} edges={['top']}>
         {/* Header */}
         <View style={styles.header}>
           <View style={styles.headerLeft}>
@@ -497,7 +500,7 @@ const AllPartiesLedgerModal: React.FC<Props> = ({ visible, onClose }) => {
             onChange={onChangeEnd}
           />
         )}
-      </View>
+      </SafeAreaView>
     </Modal>
   );
 };
@@ -729,17 +732,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: theme.colors.text,
-  },
-  partyCountBadge: {
-    backgroundColor: '#E0E0E0',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 10,
-  },
-  partyCountText: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: theme.colors.textSecondary,
   },
   monthSummary: {
     flexDirection: 'row',

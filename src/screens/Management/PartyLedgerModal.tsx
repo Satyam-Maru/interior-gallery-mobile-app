@@ -25,7 +25,8 @@ import {
   Scale,
   FileDown,
   Plus,
-  CreditCard,
+  ArrowDownLeft,
+  ArrowUpRight,
   Tag,
 } from 'lucide-react-native';
 import { BillService } from '../../services/api';
@@ -48,7 +49,7 @@ interface Party {
 interface LedgerEntry {
   id: number;
   bill_date: string;
-  type: 'sell' | 'purchase' | 'sell_return' | 'purchase_return' | 'payment' | 'discount';
+  type: 'sell' | 'purchase' | 'sell_return' | 'purchase_return' | 'payment' | 'payment_send' | 'discount';
   payment_mode?: string | null;
   net_amount?: number;
   note?: string | null;
@@ -132,6 +133,14 @@ function classifyBill(bill: any): { debit: number; credit: number; label: string
   }
 }
 
+function formatPaymentModeText(mode?: string | null): string {
+  const normalized = mode?.toLowerCase().trim();
+  if (normalized === 'upi') return 'UPI';
+  if (normalized === 'cheque') return 'Cheque';
+  if (normalized === 'bank_transfer' || normalized === 'bank transfer') return 'Bank Transfer';
+  return 'cash';
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Component
 // ─────────────────────────────────────────────────────────────────────────────
@@ -168,7 +177,7 @@ const PartyLedgerModal: React.FC<Props> = ({ visible, party, onClose }) => {
 
   // ── Add Transaction Sheet ────────────────────────────────────────────────
   const [showAddTxn, setShowAddTxn] = useState(false);
-  const [txnType, setTxnType] = useState<'payment' | 'discount'>('payment');
+  const [txnType, setTxnType] = useState<'payment' | 'payment_send' | 'discount'>('payment');
   const [paymentMode, setPaymentMode] = useState<'cash' | 'upi' | 'cheque' | 'bank_transfer'>('cash');
   const [txnAmount, setTxnAmount] = useState('');
   const [txnNote, setTxnNote] = useState('');
@@ -237,8 +246,13 @@ const PartyLedgerModal: React.FC<Props> = ({ visible, party, onClose }) => {
     for (const t of partyTxns) {
       const tTime = new Date(t.transaction_date).getTime();
       if (tTime < startBoundary) {
-        // All transactions are credits (reduce outstanding)
-        preCredit += parseFloat(t.amount ?? '0');
+        const amt = parseFloat(t.amount ?? '0');
+        if (t.type === 'payment_send') {
+          preDebit += amt;
+        } else {
+          // payment (receive) & discount are credits
+          preCredit += amt;
+        }
       } else if (tTime <= endBoundary) {
         inRangeTxns.push(t);
       }
@@ -265,13 +279,13 @@ const PartyLedgerModal: React.FC<Props> = ({ visible, party, onClose }) => {
         };
       }),
       ...inRangeTxns.map((t) => {
+        const amt = parseFloat(t.amount ?? '0');
+        const isPaymentSend = t.type === 'payment_send';
         let label = 'By discount';
         if (t.type === 'payment') {
-          const mode = t.payment_mode?.toLowerCase()?.trim();
-          if (mode === 'upi') label = 'By UPI';
-          else if (mode === 'cheque') label = 'By Cheque';
-          else if (mode === 'bank_transfer' || mode === 'bank transfer') label = 'By Bank Transfer';
-          else label = 'By cash';
+          label = `By ${formatPaymentModeText(t.payment_mode)}`;
+        } else if (isPaymentSend) {
+          label = `To ${formatPaymentModeText(t.payment_mode)}`;
         }
         return {
           id: t.id, // DB row id from party_transactions table
@@ -280,8 +294,8 @@ const PartyLedgerModal: React.FC<Props> = ({ visible, party, onClose }) => {
           payment_mode: t.payment_mode,
           net_amount: t.amount,
           note: t.note,
-          debit: 0,
-          credit: parseFloat(t.amount ?? '0'),
+          debit: isPaymentSend ? amt : 0,
+          credit: isPaymentSend ? 0 : amt,
           label,
           isTransaction: true,
         };
@@ -378,15 +392,22 @@ const PartyLedgerModal: React.FC<Props> = ({ visible, party, onClose }) => {
     }
     try {
       setSavingTxn(true);
+      const isPaymentType = txnType === 'payment' || txnType === 'payment_send';
       await BillService.createPartyTransaction({
         party_id: party.id,
         type: txnType,
         amount: amt,
-        payment_mode: txnType === 'payment' ? paymentMode : undefined,
+        payment_mode: isPaymentType ? paymentMode : undefined,
         transaction_date: txnDate.toISOString(),
         note: txnNote.trim() || undefined,
       });
-      Toast.show({ type: 'success', text1: txnType === 'payment' ? 'Payment recorded' : 'Discount recorded' });
+      const successMsg =
+        txnType === 'payment'
+          ? 'Payment received recorded'
+          : txnType === 'payment_send'
+          ? 'Payment sent recorded'
+          : 'Discount recorded';
+      Toast.show({ type: 'success', text1: successMsg });
       setShowAddTxn(false);
       setTxnAmount('');
       setTxnNote('');
@@ -420,7 +441,9 @@ const PartyLedgerModal: React.FC<Props> = ({ visible, party, onClose }) => {
             <Text style={[styles.entryLabel, entry.isTransaction && styles.entryLabelTxn]}>{entry.label}</Text>
             {entry.isTransaction && (
               <View style={styles.txnBadge}>
-                <Text style={styles.txnBadgeText}>{entry.type === 'payment' ? 'PMT' : 'DISC'}</Text>
+                <Text style={styles.txnBadgeText}>
+                  {entry.type === 'payment' ? 'RCVD' : entry.type === 'payment_send' ? 'SENT' : 'DISC'}
+                </Text>
               </View>
             )}
           </View>
@@ -655,26 +678,32 @@ const PartyLedgerModal: React.FC<Props> = ({ visible, party, onClose }) => {
 
               {/* Type Selector */}
               <View style={styles.typeRow}>
-                <TouchableOpacity
-                  style={[styles.typeBtn, txnType === 'payment' && styles.typeBtnActive]}
-                  onPress={() => setTxnType('payment')}
-                  activeOpacity={0.8}
-                >
-                  <CreditCard size={16} color={txnType === 'payment' ? '#FFF' : theme.colors.textSecondary} />
-                  <Text style={[styles.typeBtnText, txnType === 'payment' && styles.typeBtnTextActive]}>Payment</Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[styles.typeBtn, txnType === 'discount' && styles.typeBtnActive]}
-                  onPress={() => setTxnType('discount')}
-                  activeOpacity={0.8}
-                >
-                  <Tag size={16} color={txnType === 'discount' ? '#FFF' : theme.colors.textSecondary} />
-                  <Text style={[styles.typeBtnText, txnType === 'discount' && styles.typeBtnTextActive]}>Discount</Text>
-                </TouchableOpacity>
+                {(
+                  [
+                    { key: 'payment', label: 'Received', Icon: ArrowDownLeft },
+                    { key: 'payment_send', label: 'Send', Icon: ArrowUpRight },
+                    { key: 'discount', label: 'Discount', Icon: Tag },
+                  ] as const
+                ).map(({ key, label, Icon }) => {
+                  const isActive = txnType === key;
+                  return (
+                    <TouchableOpacity
+                      key={key}
+                      style={[styles.typeBtn, isActive && styles.typeBtnActive]}
+                      onPress={() => setTxnType(key)}
+                      activeOpacity={0.8}
+                    >
+                      <Icon size={15} color={isActive ? '#FFF' : theme.colors.textSecondary} />
+                      <Text style={[styles.typeBtnText, isActive && styles.typeBtnTextActive]} numberOfLines={1}>
+                        {label}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
 
-              {/* Payment Method Selector (when Payment is active) */}
-              {txnType === 'payment' && (
+              {/* Payment Method Selector (when Payment Receive or Payment Send is active) */}
+              {(txnType === 'payment' || txnType === 'payment_send') && (
                 <View style={styles.fieldGroup}>
                   <Text style={styles.fieldLabel}>PAYMENT METHOD</Text>
                   <View style={styles.modeRow}>
@@ -751,7 +780,11 @@ const PartyLedgerModal: React.FC<Props> = ({ visible, party, onClose }) => {
               >
                 {savingTxn
                   ? <ActivityIndicator size="small" color="#FFF" />
-                  : <Text style={styles.saveBtnText}>Save {txnType === 'payment' ? 'Payment' : 'Discount'}</Text>
+                  : (
+                    <Text style={styles.saveBtnText}>
+                      Save {txnType === 'payment' ? 'Payment Receive' : txnType === 'payment_send' ? 'Payment Send' : 'Discount'}
+                    </Text>
+                  )
                 }
               </TouchableOpacity>
 
@@ -885,16 +918,16 @@ const styles = StyleSheet.create({
 
   // ── Bottom Sheet ─────────────────────────────────────────────────────────
   sheetOverlay:     { flex: 1, justifyContent: 'flex-end' },
-  sheetBackdrop:    { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.4)' },
+  sheetBackdrop:    { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.4)' },
   sheetContainer:   { backgroundColor: '#FFF', borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: theme.spacing.lg, paddingBottom: 36 },
   sheetHandle:      { width: 40, height: 4, borderRadius: 2, backgroundColor: '#E0E0E0', alignSelf: 'center', marginBottom: 16 },
   sheetHeader:      { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 },
   sheetTitle:       { fontSize: 17, fontWeight: '700', color: theme.colors.text },
 
-  typeRow:          { flexDirection: 'row', gap: 10, marginBottom: 20 },
-  typeBtn:          { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 12, borderRadius: theme.borderRadius.md, borderWidth: 1.5, borderColor: theme.colors.border, backgroundColor: theme.colors.surface },
+  typeRow:          { flexDirection: 'row', gap: 8, marginBottom: 20 },
+  typeBtn:          { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingVertical: 11, paddingHorizontal: 6, borderRadius: theme.borderRadius.md, borderWidth: 1.5, borderColor: theme.colors.border, backgroundColor: theme.colors.surface },
   typeBtnActive:    { backgroundColor: theme.colors.primary, borderColor: theme.colors.primary },
-  typeBtnText:      { fontSize: 14, fontWeight: '600', color: theme.colors.textSecondary },
+  typeBtnText:      { fontSize: 12, fontWeight: '600', color: theme.colors.textSecondary, flexShrink: 1 },
   typeBtnTextActive:{ color: '#FFF' },
 
   fieldGroup:       { marginBottom: 16 },

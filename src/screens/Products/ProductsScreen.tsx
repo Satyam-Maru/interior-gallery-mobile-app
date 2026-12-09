@@ -777,14 +777,14 @@ const styles = StyleSheet.create({
     color: '#FFF',
   },
   modalOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.5)',
     justifyContent: 'center',
     padding: theme.spacing.lg,
     zIndex: 1000,
   },
   mainModalOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: theme.colors.background,
     zIndex: 900,
   },
@@ -982,7 +982,7 @@ const styles = StyleSheet.create({
     gap: 32,
   },
   innerModalOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(0,0,0,0.4)',
     justifyContent: 'center',
     alignItems: 'center',

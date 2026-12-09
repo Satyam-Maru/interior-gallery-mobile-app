@@ -49,7 +49,7 @@ export interface AppTextProps extends RNTextProps {
   isGujarati?: boolean;
 }
 
-export const AppText = React.forwardRef<RNText, AppTextProps>(
+export const AppText = React.forwardRef<React.ComponentRef<typeof RNText>, AppTextProps>(
   ({ style, children, isGujarati, ...rest }, ref) => {
     const { language } = useLanguage();
     const isGu = isGujarati || language === 'gu' || containsGujarati(children);
@@ -64,21 +64,19 @@ export const AppText = React.forwardRef<RNText, AppTextProps>(
 
     const flatStyle: TextStyle = (StyleSheet.flatten(style) || {}) as TextStyle;
     const currentFontSize = flatStyle.fontSize;
+    const newFontSize =
+      currentFontSize !== undefined
+        ? getGujaratiFontSize(currentFontSize)
+        : getGujaratiFontSize(14);
+    const newLineHeight =
+      currentFontSize !== undefined && flatStyle.lineHeight
+        ? Math.round(flatStyle.lineHeight * (newFontSize / currentFontSize))
+        : undefined;
 
-    const gujaratiOverride: TextStyle = {};
-
-    if (currentFontSize !== undefined) {
-      const newFontSize = getGujaratiFontSize(currentFontSize);
-      gujaratiOverride.fontSize = newFontSize;
-
-      if (flatStyle.lineHeight) {
-        const scale = newFontSize / currentFontSize;
-        gujaratiOverride.lineHeight = Math.round(flatStyle.lineHeight * scale);
-      }
-    } else {
-      // If no fontSize was explicitly specified on this element, scale from default 14
-      gujaratiOverride.fontSize = getGujaratiFontSize(14);
-    }
+    const gujaratiOverride: TextStyle = {
+      fontSize: newFontSize,
+      ...(newLineHeight !== undefined ? { lineHeight: newLineHeight } : {}),
+    };
 
     return (
       <RNText ref={ref} style={[style, gujaratiOverride]} {...rest}>
@@ -94,7 +92,7 @@ export interface AppTextInputProps extends RNTextInputProps {
   isGujarati?: boolean;
 }
 
-export const AppTextInput = React.forwardRef<RNTextInput, AppTextInputProps>(
+export const AppTextInput = React.forwardRef<React.ComponentRef<typeof RNTextInput>, AppTextInputProps>(
   ({ style, placeholder, value, isGujarati, ...rest }, ref) => {
     const { language } = useLanguage();
 
@@ -119,15 +117,14 @@ export const AppTextInput = React.forwardRef<RNTextInput, AppTextInputProps>(
     const flatStyle: TextStyle = (StyleSheet.flatten(style) || {}) as TextStyle;
     const currentFontSize = flatStyle.fontSize ?? 15;
     const newFontSize = getGujaratiFontSize(currentFontSize);
+    const newLineHeight = flatStyle.lineHeight
+      ? Math.round(flatStyle.lineHeight * (newFontSize / currentFontSize))
+      : undefined;
 
     const gujaratiOverride: TextStyle = {
       fontSize: newFontSize,
+      ...(newLineHeight !== undefined ? { lineHeight: newLineHeight } : {}),
     };
-
-    if (flatStyle.lineHeight) {
-      const scale = newFontSize / currentFontSize;
-      gujaratiOverride.lineHeight = Math.round(flatStyle.lineHeight * scale);
-    }
 
     return (
       <RNTextInput

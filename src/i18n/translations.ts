@@ -59,6 +59,15 @@ export interface Translations {
   stockByCategory: string;
   updatingStatistics: string;
   noCategoryData: string;
+  showCategories: string;
+  hideCategories: string;
+  viewAllCategories: string;
+  othersCategory: string;
+  searchCategories: string;
+  sortHighest: string;
+  sortLowest: string;
+  sortAZ: string;
+  categoriesCount: string;
 
   // ── Products ─────────────────────────────────────────────
   inventory: string;
@@ -220,6 +229,13 @@ export interface Translations {
   updateDetailsFor: string;
   registerNew: string;
   search: string;
+  ledger: string;
+  ledgerSubtitle: string;
+  allPartiesLedgerDesc: string;
+  singleParty: string;
+  singlePartyLedgerDesc: string;
+  selectPartyForLedger: string;
+  tapPartyToViewLedger: string;
 
   // ── Common ───────────────────────────────────────────────
   loading: string;
@@ -253,6 +269,15 @@ export const translations: Record<Language, Translations> = {
     stockByCategory: 'Stock by Category',
     updatingStatistics: 'Updating statistics...',
     noCategoryData: 'No category data available',
+    showCategories: 'Show Categories',
+    hideCategories: 'Hide Categories',
+    viewAllCategories: 'View All',
+    othersCategory: 'Others',
+    searchCategories: 'Search categories...',
+    sortHighest: 'High → Low',
+    sortLowest: 'Low → High',
+    sortAZ: 'A → Z',
+    categoriesCount: 'categories',
 
     // Products
     inventory: 'Inventory',
@@ -414,6 +439,13 @@ export const translations: Record<Language, Translations> = {
     updateDetailsFor: 'Update details for this',
     registerNew: 'Register a new',
     search: 'Search...',
+    ledger: 'Ledger',
+    ledgerSubtitle: 'Choose a ledger report to view',
+    allPartiesLedgerDesc: 'View monthly debit & credit summary for all parties',
+    singleParty: 'Single Party',
+    singlePartyLedgerDesc: 'Select a party to view its detailed ledger',
+    selectPartyForLedger: 'Select Party',
+    tapPartyToViewLedger: 'Tap any party to open its ledger',
 
     // Common
     loading: 'Loading...',
@@ -446,6 +478,15 @@ export const translations: Record<Language, Translations> = {
     stockByCategory: 'શ્રેણી મુજબ સ્ટૉક',
     updatingStatistics: 'આંકડા અપડેટ થઈ રહ્યા છે...',
     noCategoryData: 'કોઈ શ્રેણી ડૅટા ઉપલબ્ધ નથી',
+    showCategories: 'શ્રેણીઓ બતાવો',
+    hideCategories: 'શ્રેણીઓ છુપાવો',
+    viewAllCategories: 'બધી જુઓ',
+    othersCategory: 'અન્ય',
+    searchCategories: 'શ્રેણી શોધો...',
+    sortHighest: 'વધુ → ઓછો',
+    sortLowest: 'ઓછો → વધુ',
+    sortAZ: 'A → Z',
+    categoriesCount: 'શ્રેણીઓ',
 
     // Products
     inventory: 'ઇન્વેન્ટરી',
@@ -607,6 +648,13 @@ export const translations: Record<Language, Translations> = {
     updateDetailsFor: 'આની વિગત અપડેટ કરો',
     registerNew: 'નવું નોંધો',
     search: 'શોધ કરો...',
+    ledger: 'લેજર',
+    ledgerSubtitle: 'જોવા માટે લેજર રિપોર્ટ પસંદ કરો',
+    allPartiesLedgerDesc: 'બધી પાર્ટીઓનો માસિક સારાંશ જુઓ',
+    singleParty: 'સિંગલ પાર્ટી',
+    singlePartyLedgerDesc: 'વિગતવાર લેજર જોવા માટે પાર્ટી પસંદ કરો',
+    selectPartyForLedger: 'પાર્ટી પસંદ કરો',
+    tapPartyToViewLedger: 'લેજર ખોલવા માટે કોઈપણ પાર્ટી પર ટૅપ કરો',
 
     // Common
     loading: 'લોડ થઈ રહ્યું છે...',

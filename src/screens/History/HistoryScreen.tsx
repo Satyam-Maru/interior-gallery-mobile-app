@@ -81,9 +81,12 @@ const HistoryScreen = () => {
   const insets = useSafeAreaInsets();
 
   // ── List state ───────────────────────────────────────────
+  const PAGE_SIZE = 30;
   const [bills, setBills] = useState<any[]>([]);
   const [parties, setParties] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
   const [exporting, setExporting] = useState(false);
 
   // ── Filter state ─────────────────────────────────────────
@@ -197,37 +200,72 @@ const HistoryScreen = () => {
     return () => h.remove();
   }, [showEditPartyPicker, showEditProductPicker, showEditModal, showPaymentModal, selectedBill, showFilterModal]);
 
+  const buildBillFilterParams = (overrides?: any) => {
+    const params: any = {};
+    const filter = overrides?.filter ?? activeFilter;
+    const range = overrides?.range ?? customRange;
+    const type = overrides?.type !== undefined ? overrides.type : selectedType;
+    const entityId = overrides?.entityId !== undefined ? overrides.entityId : selectedEntityId;
+
+    if (filter === 'custom') {
+      params.startDate = range.start.toISOString();
+      params.endDate = range.end.toISOString();
+    }
+    if (type) params.type = type;
+    if (entityId) {
+      params.party_id = entityId;
+      params.entity_id = entityId;
+    }
+    return params;
+  };
+
   const fetchData = async (overrides?: any) => {
     try {
       setLoading(true);
-      const params: any = {};
-      const filter = overrides?.filter ?? activeFilter;
-      const range = overrides?.range ?? customRange;
-      const type = overrides?.type !== undefined ? overrides.type : selectedType;
-      const entityId = overrides?.entityId !== undefined ? overrides.entityId : selectedEntityId;
-
-      if (filter === 'custom') {
-        params.startDate = range.start.toISOString();
-        params.endDate = range.end.toISOString();
-      }
-      if (type) params.type = type;
-      if (entityId) {
-        params.party_id = entityId;
-        params.entity_id = entityId;
-      }
+      const params = {
+        ...buildBillFilterParams(overrides),
+        limit: PAGE_SIZE,
+        offset: 0,
+      };
 
       const [billRes, entRes, prodRes] = await Promise.all([
         BillService.getBills(params),
         PartyService.getParties(),
         ProductService.getProducts(),
       ]);
-      setBills(billRes.data);
+      const pageBills = billRes.data ?? [];
+      setBills(pageBills);
+      setHasMore(pageBills.length === PAGE_SIZE);
       setParties(entRes.data);
       setProducts(prodRes.data);
     } catch {
       Toast.show({ type: 'error', text1: 'Fetch Failed', text2: 'Could not load bills' });
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadMoreBills = async () => {
+    if (loading || loadingMore || !hasMore || bills.length === 0) return;
+    try {
+      setLoadingMore(true);
+      const params = {
+        ...buildBillFilterParams(),
+        limit: PAGE_SIZE,
+        offset: bills.length,
+      };
+      const res = await BillService.getBills(params);
+      const nextBills: any[] = res.data ?? [];
+      setBills((prev) => {
+        const existingIds = new Set(prev.map((b) => b.id));
+        const uniqueNext = nextBills.filter((b) => !existingIds.has(b.id));
+        return [...prev, ...uniqueNext];
+      });
+      setHasMore(nextBills.length === PAGE_SIZE);
+    } catch {
+      Toast.show({ type: 'error', text1: 'Fetch Failed', text2: 'Could not load more bills' });
+    } finally {
+      setLoadingMore(false);
     }
   };
 
@@ -679,9 +717,18 @@ const HistoryScreen = () => {
         keyExtractor={b => String(b.id)}
         onRefresh={fetchData}
         refreshing={loading}
+        onEndReached={loadMoreBills}
+        onEndReachedThreshold={0.3}
         contentContainerStyle={styles.listContent}
         ListEmptyComponent={
-          !loading ? <Text style={styles.emptyText}>{t.noBills}</Text> : null
+          !loading ? <Text style={styles.emptyText}>{t.noBills}</Text> : undefined
+        }
+        ListFooterComponent={
+          loadingMore ? (
+            <View style={styles.footerLoader}>
+              <ActivityIndicator size="small" color={theme.colors.primary} />
+            </View>
+          ) : undefined
         }
         ListHeaderComponent={() => (
           <View style={styles.summaryContainer}>
@@ -799,9 +846,11 @@ const HistoryScreen = () => {
       <Modal
         visible={!!selectedBill}
         animationType="slide"
+        presentationStyle="fullScreen"
+        statusBarTranslucent
         onRequestClose={() => setSelectedBill(null)}
       >
-        <SafeAreaView style={styles.detailContainer}>
+        <SafeAreaView style={styles.detailContainer} edges={['top', 'bottom']}>
           {selectedBill?._loading || detailLoading ? (
             <View style={styles.center}>
               <ActivityIndicator size="large" color={theme.colors.primary} />
@@ -1259,9 +1308,11 @@ const HistoryScreen = () => {
       <Modal
         visible={showEditModal}
         animationType="slide"
+        presentationStyle="fullScreen"
+        statusBarTranslucent
         onRequestClose={() => setShowEditModal(false)}
       >
-        <SafeAreaView style={styles.detailContainer}>
+        <SafeAreaView style={styles.detailContainer} edges={['top', 'bottom']}>
           <KeyboardAvoidingView
             behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
             style={{ flex: 1 }}
@@ -1813,7 +1864,7 @@ const styles = StyleSheet.create({
   paySubmitText: { color: '#fff', fontWeight: '700', fontSize: 16 },
 
   // Filter Modal
-  filterModalOverlay: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.35)', zIndex: 999, justifyContent: 'flex-end' },
+  filterModalOverlay: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.35)', zIndex: 999, justifyContent: 'flex-end' },
   filterModalContent: { backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, height: '75%', overflow: 'hidden' },
   filterModalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: theme.spacing.lg, borderBottomWidth: 1, borderBottomColor: theme.colors.border },
   filterModalTitle: { ...theme.typography.h2 },
@@ -2205,6 +2256,11 @@ const styles = StyleSheet.create({
   },
 
   // note key from translations used inline
+  footerLoader: {
+    paddingVertical: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   note: {},
   totalBeforeDiscount: {},
   discountStep: {},

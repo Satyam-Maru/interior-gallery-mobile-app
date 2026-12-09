@@ -1136,7 +1136,7 @@ const StockEntryScreen = () => {
                       </Text>
                     </View>
                   </TouchableOpacity>
-                ) : null
+                ) : undefined
               }
               ListEmptyComponent={
                 searchQuery.trim().length > 0 ? (
@@ -1225,7 +1225,7 @@ const StockEntryScreen = () => {
                       </Text>
                     </View>
                   </TouchableOpacity>
-                ) : null
+                ) : undefined
               }
               ListEmptyComponent={
                 searchQuery.trim().length > 0 ? (
@@ -1360,7 +1360,7 @@ const StockEntryScreen = () => {
           style={styles.quickCreateOverlay}
         >
           <TouchableOpacity
-            style={StyleSheet.absoluteFillObject}
+            style={StyleSheet.absoluteFill}
             activeOpacity={1}
             onPress={() => setShowCreateProductModal(false)}
           />
@@ -1483,7 +1483,7 @@ const StockEntryScreen = () => {
           style={styles.quickCreateOverlay}
         >
           <TouchableOpacity
-            style={StyleSheet.absoluteFillObject}
+            style={StyleSheet.absoluteFill}
             activeOpacity={1}
             onPress={() => setShowCreatePartyModal(false)}
           />
@@ -1545,7 +1545,7 @@ const StockEntryScreen = () => {
       >
         <View style={styles.viewOrigModalOverlay}>
           <TouchableOpacity
-            style={StyleSheet.absoluteFillObject}
+            style={StyleSheet.absoluteFill}
             activeOpacity={1}
             onPress={() => setShowViewOriginalBillModal(false)}
           />
@@ -1964,7 +1964,7 @@ const styles = StyleSheet.create({
 
   // Modal
   modalOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: theme.colors.background,
     zIndex: 1000,
   },

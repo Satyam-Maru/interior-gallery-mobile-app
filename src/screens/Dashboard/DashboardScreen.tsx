@@ -1,15 +1,16 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { View, StyleSheet, ScrollView, RefreshControl, ActivityIndicator, Dimensions, TouchableOpacity } from 'react-native';
 import { Text } from '../../components';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { theme } from '../../theme';
-import { Package, ArrowUpRight, ArrowDownLeft, AlertCircle, RotateCw, ArrowLeft } from 'lucide-react-native';
+import { Package, ArrowUpRight, ArrowDownLeft, AlertCircle, RotateCw, ArrowLeft, ChevronRight } from 'lucide-react-native';
 import { DashboardService } from '../../services/api';
 import LineChart from 'react-native-chart-kit/dist/line-chart';
 import PieChart from 'react-native-chart-kit/dist/PieChart';
 import { useLanguage } from '../../context/LanguageContext';
 import { useCompany } from '../../context/CompanyContext';
 import { getFormattedDate, toGujaratiNumerals } from '../../i18n/translations';
+import CategoryStockModal, { CategoryStockItem } from './CategoryStockModal';
 
 const COMPANY_LABELS: Record<string, string> = {
   acp: 'ACP',
@@ -39,6 +40,7 @@ const DashboardScreen = () => {
   const { language, t, setLanguage } = useLanguage();
   const { company, setCompany } = useCompany();
   const [loading, setLoading] = useState(true);
+  const [showCategoryModal, setShowCategoryModal] = useState(false);
   const [stats, setStats] = useState<any>({
     totalStock: 0,
     totalPurchases: 0,
@@ -98,16 +100,38 @@ const DashboardScreen = () => {
     legend: [t.sales, t.purchases]
   };
 
-  const pieData = stats.categoryDistribution.map((cat: any, index: number) => {
-    const colors = [theme.colors.primary, theme.colors.accent, '#20c997', '#ffc107', '#fd7e14', '#6610f2'];
-    return {
+  const categoryDistribution: CategoryStockItem[] = stats.categoryDistribution ?? [];
+
+  const { pieData, totalCategoryStock } = useMemo(() => {
+    const colors = [theme.colors.primary, theme.colors.accent, '#20c997', '#ffc107', '#fd7e14', '#6C757D'];
+    const positive = [...categoryDistribution]
+      .filter((c) => c.value > 0)
+      .sort((a, b) => b.value - a.value);
+    const total = positive.reduce((sum, item) => sum + item.value, 0);
+
+    const topItems = positive.slice(0, 5);
+    const othersSum = positive.slice(5).reduce((sum, item) => sum + item.value, 0);
+
+    const slices = topItems.map((cat, index) => ({
       name: cat.name,
       population: cat.value,
       color: colors[index % colors.length],
       legendFontColor: '#7F7F7F',
-      legendFontSize: 12
-    };
-  });
+      legendFontSize: 12,
+    }));
+
+    if (othersSum > 0) {
+      slices.push({
+        name: `${t.othersCategory} (${positive.length - 5})`,
+        population: othersSum,
+        color: colors[5],
+        legendFontColor: '#7F7F7F',
+        legendFontSize: 12,
+      });
+    }
+
+    return { pieData: slices, totalCategoryStock: total };
+  }, [categoryDistribution, t.othersCategory]);
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -222,12 +246,12 @@ const DashboardScreen = () => {
 
         <View style={styles.chartSection}>
           <Text style={styles.chartTitle}>{t.stockByCategory}</Text>
-          {stats.categoryDistribution.length > 0 ? (
+          {pieData.length > 0 ? (
             <View style={styles.pieContainer}>
               <PieChart
                 data={pieData}
                 width={screenWidth - 48}
-                height={200}
+                height={190}
                 chartConfig={chartConfig}
                 accessor="population"
                 backgroundColor="transparent"
@@ -235,17 +259,45 @@ const DashboardScreen = () => {
                 absolute
                 hasLegend={false}
               />
-              <View style={styles.customLegend}>
-                {pieData.map((item: any, index: number) => (
-                  <View key={index} style={styles.legendItem}>
-                    <View style={[styles.legendDot, { backgroundColor: item.color }]} />
-                    <Text style={styles.legendText}>{item.name}</Text>
-                    <Text style={styles.legendValue}>
-                      ({language === 'gu' ? toGujaratiNumerals(item.population) : item.population})
-                    </Text>
-                  </View>
-                ))}
+              <View style={styles.topCatList}>
+                {pieData.map((item, index) => {
+                  const pct = totalCategoryStock > 0
+                    ? Math.round((item.population / totalCategoryStock) * 100)
+                    : 0;
+                  return (
+                    <View key={`${item.name}-${index}`} style={styles.topCatRow}>
+                      <View style={styles.topCatLeft}>
+                        <View style={[styles.legendDot, { backgroundColor: item.color }]} />
+                        <Text style={styles.topCatName} numberOfLines={1}>
+                          {item.name}
+                        </Text>
+                      </View>
+                      <View style={styles.topCatRight}>
+                        <Text style={styles.topCatValue}>
+                          {language === 'gu'
+                            ? toGujaratiNumerals(item.population.toLocaleString())
+                            : item.population.toLocaleString()}
+                        </Text>
+                        <Text style={styles.topCatPct}>
+                          ({language === 'gu' ? toGujaratiNumerals(pct) : pct}%)
+                        </Text>
+                      </View>
+                    </View>
+                  );
+                })}
               </View>
+              {categoryDistribution.length > 5 && (
+                <TouchableOpacity
+                  style={styles.expandListButton}
+                  onPress={() => setShowCategoryModal(true)}
+                  activeOpacity={0.75}
+                >
+                  <Text style={styles.expandListButtonText}>
+                    {t.viewAllCategories} ({language === 'gu' ? toGujaratiNumerals(categoryDistribution.length) : categoryDistribution.length} {t.categoriesCount})
+                  </Text>
+                  <ChevronRight size={16} color={theme.colors.primary} />
+                </TouchableOpacity>
+              )}
             </View>
           ) : (
             <Text style={styles.emptyText}>{t.noCategoryData}</Text>
@@ -259,6 +311,12 @@ const DashboardScreen = () => {
           </View>
         )}
       </ScrollView>
+
+      <CategoryStockModal
+        visible={showCategoryModal}
+        categories={categoryDistribution}
+        onClose={() => setShowCategoryModal(false)}
+      />
     </SafeAreaView>
   );
 };
@@ -392,40 +450,72 @@ const styles = StyleSheet.create({
   pieContainer: {
     alignItems: 'center',
   },
-  customLegend: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    gap: 12,
-    marginTop: 16,
+  topCatList: {
     width: '100%',
+    marginTop: 8,
+    gap: 8,
   },
-  legendItem: {
+  topCatRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: theme.colors.surface,
-    paddingHorizontal: 10,
+    justifyContent: 'space-between',
     paddingVertical: 6,
+    paddingHorizontal: 10,
     borderRadius: 8,
+    backgroundColor: theme.colors.surface,
     borderWidth: 1,
     borderColor: theme.colors.border,
+    gap: 8,
+  },
+  topCatLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    gap: 8,
+  },
+  topCatName: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: theme.colors.text,
+    flex: 1,
+  },
+  topCatRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  topCatValue: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: theme.colors.primary,
+  },
+  topCatPct: {
+    fontSize: 11,
+    color: theme.colors.textSecondary,
+  },
+  expandListButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 12,
+    width: '100%',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: theme.borderRadius.md,
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  expandListButtonText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: theme.colors.primary,
   },
   legendDot: {
     width: 8,
     height: 8,
     borderRadius: 4,
-  },
-  legendText: {
-    ...theme.typography.caption,
-    fontSize: 11,
-    color: theme.colors.text,
-    fontWeight: '600',
-  },
-  legendValue: {
-    ...theme.typography.caption,
-    fontSize: 11,
-    color: theme.colors.textSecondary,
   },
   chart: {
     marginVertical: 8,
