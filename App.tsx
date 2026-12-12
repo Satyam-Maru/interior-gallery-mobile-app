@@ -1,8 +1,20 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, View, Image, Animated, Platform, TouchableOpacity } from 'react-native';
+import {
+  StyleSheet,
+  View,
+  Image,
+  Animated,
+  Platform,
+  TouchableOpacity,
+  AppState,
+  AppStateStatus,
+  Modal,
+  BackHandler,
+} from 'react-native';
 import { Text } from './src/components';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { FullWindowOverlay } from 'react-native-screens';
 import * as SplashScreen from 'expo-splash-screen';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createMaterialTopTabNavigator, MaterialTopTabBarProps } from '@react-navigation/material-top-tabs';
@@ -17,6 +29,7 @@ import ManagementScreen from './src/screens/Management/ManagementScreen';
 import StockEntryScreen from './src/screens/StockEntry/StockEntryScreen';
 import HistoryScreen from './src/screens/History/HistoryScreen';
 import CompanySelectScreen from './src/screens/CompanySelect/CompanySelectScreen';
+import PinLockScreen from './src/screens/PinLock/PinLockScreen';
 import { CompanyProvider, useCompany } from './src/context/CompanyContext';
 
 const toastConfig = {
@@ -258,34 +271,107 @@ function AppContent({ appIsReady, splashVisible, fadeAnim, onLayout }: {
   onLayout: () => void;
 }) {
   const { company, setCompany } = useCompany();
+  const [isUnlocked, setIsUnlocked] = useState(false);
+  const [hasUnlockedOnce, setHasUnlockedOnce] = useState(false);
+  const [lockGeneration, setLockGeneration] = useState(0);
+
+  const appStateRef = useRef<AppStateStatus | string | null | undefined>(AppState.currentState);
+  const wasBackgroundedRef = useRef(false);
+
+  // Re-lock whenever the app goes to background or returns to foreground from background
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextAppState) => {
+      const prevAppState = appStateRef.current;
+      appStateRef.current = nextAppState;
+
+      if (nextAppState === 'background') {
+        wasBackgroundedRef.current = true;
+        setIsUnlocked(false);
+        setLockGeneration((g) => g + 1);
+      } else if (
+        nextAppState === 'active' &&
+        (wasBackgroundedRef.current || prevAppState === 'background')
+      ) {
+        wasBackgroundedRef.current = false;
+        setIsUnlocked(false);
+        setLockGeneration((g) => g + 1);
+      }
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, []);
+
+  const showPinLock = !splashVisible && !isUnlocked;
+
+  // Prevent Android hardware back button from bypassing the lock screen
+  useEffect(() => {
+    if (!showPinLock) return;
+    const backSub = BackHandler.addEventListener('hardwareBackPress', () => true);
+    return () => backSub.remove();
+  }, [showPinLock]);
+
+  const handleUnlock = useCallback(() => {
+    setIsUnlocked(true);
+    setHasUnlockedOnce(true);
+  }, []);
 
   return (
     <View style={styles.container} onLayout={onLayout}>
       <StatusBar style="dark" />
 
-      {/* Company selection — shown until a company is picked */}
-      {!splashVisible && !company ? (
-        <CompanySelectScreen onSelect={(key) => setCompany(key)} />
-      ) : (
-        <NavigationContainer theme={{
-          ...DefaultTheme,
-          colors: {
-            ...DefaultTheme.colors,
-            primary: theme.colors.primary,
-            background: theme.colors.background,
-            card: theme.colors.background,
-            text: theme.colors.text,
-            border: theme.colors.border,
-            notification: theme.colors.accent,
-          }
-        }}>
-          {company && (
+      {/* Main app — only mounted after first unlock so no data loads while locked */}
+      {hasUnlockedOnce && (
+        !company ? (
+          <CompanySelectScreen onSelect={(key) => setCompany(key)} />
+        ) : (
+          <NavigationContainer theme={{
+            ...DefaultTheme,
+            colors: {
+              ...DefaultTheme.colors,
+              primary: theme.colors.primary,
+              background: theme.colors.background,
+              card: theme.colors.background,
+              text: theme.colors.text,
+              border: theme.colors.border,
+              notification: theme.colors.accent,
+            }
+          }}>
             <MainTabs
               company={company}
               onSwitchCompany={() => setCompany(null)}
             />
-          )}
-        </NavigationContainer>
+          </NavigationContainer>
+        )
+      )}
+
+      {/* Cold-start PIN lock (rendered inline for zero flicker after splash) */}
+      {!hasUnlockedOnce && showPinLock && (
+        <View style={styles.lockOverlay}>
+          <PinLockScreen lockGeneration={lockGeneration} onUnlock={handleUnlock} />
+        </View>
+      )}
+
+      {/* Re-lock overlay after background -> foreground (covers any open screen modals too) */}
+      {hasUnlockedOnce && showPinLock && (
+        Platform.OS === 'ios' ? (
+          <FullWindowOverlay>
+            <PinLockScreen lockGeneration={lockGeneration} onUnlock={handleUnlock} />
+          </FullWindowOverlay>
+        ) : (
+          <Modal
+            visible={showPinLock}
+            animationType="fade"
+            presentationStyle="fullScreen"
+            statusBarTranslucent
+            onRequestClose={() => {}}
+          >
+            <SafeAreaProvider>
+              <PinLockScreen lockGeneration={lockGeneration} onUnlock={handleUnlock} />
+            </SafeAreaProvider>
+          </Modal>
+        )
       )}
 
       {splashVisible && (
@@ -401,6 +487,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 10,
+  },
+  lockOverlay: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: '#ffffff',
+    zIndex: 9,
   },
   logo: {
     width: 250,
