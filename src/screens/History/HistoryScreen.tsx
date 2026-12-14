@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
   View, StyleSheet, FlatList, ActivityIndicator,
   TouchableOpacity, Modal, ScrollView,
-  BackHandler, Platform, KeyboardAvoidingView, Linking, Alert
+  BackHandler, Platform, KeyboardAvoidingView, Alert
 } from 'react-native';
 import { Text, TextInput } from '../../components';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,6 +21,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { useLanguage } from '../../context/LanguageContext';
 import { FontAwesome } from '@expo/vector-icons';
+import { exportBillPDF } from './billPDF';
 
 type BillType = 'purchase' | 'sell' | 'purchase_return' | 'sell_return';
 
@@ -121,6 +122,7 @@ const HistoryScreen = () => {
 
   // ── WhatsApp sharing ─────────────────────────────────────
   const [whatsappSharingBillId, setWhatsappSharingBillId] = useState<number | null>(null);
+  const [whatsappSharingDetail, setWhatsappSharingDetail] = useState(false);
 
   // ── Products for Edit ────────────────────────────────────
   const [products, setProducts] = useState<any[]>([]);
@@ -537,88 +539,28 @@ const HistoryScreen = () => {
     }
   };
 
-  const buildWhatsAppMessage = (bill: any): string => {
-    const cfg = TYPE_CONFIG[bill.type as BillType] || TYPE_CONFIG.purchase;
-    const party = bill.parties?.name || bill.entities?.name || '—';
-    const date = formatIST(bill.bill_date);
-
-    const itemLines = (bill.bill_items || []).map((item: any) =>
-      `  - ${item.products?.name || `Product #${item.product_id}`}: ${item.quantity} x Rs.${parseFloat(item.price).toFixed(2)} = Rs.${parseFloat(item.sub_total).toFixed(2)}`
-    ).join('\n');
-
-    const activeDiscounts = (bill.discounts || []).filter((d: any) => (parseFloat(d) || 0) > 0);
-    let discountLines = '';
-    if (activeDiscounts.length > 0) {
-      let running = parseFloat(bill.total_amount || 0);
-      discountLines = activeDiscounts.map((d: any, i: number) => {
-        const pct = parseFloat(d) || 0;
-        const discAmt = running * (pct / 100);
-        running -= discAmt;
-        const label = activeDiscounts.length > 1 ? `Discount ${i + 1} (${pct}%)` : `Discount (${pct}%)`;
-        return `  ${label}: -Rs.${discAmt.toFixed(2)}`;
-      }).join('\n');
-    }
-
-    const paymentLines = (bill.payments || []).map((p: any) =>
-      `  - Rs.${parseFloat(p.amount).toFixed(2)} via ${p.mode.toUpperCase()} on ${formatIST(p.paid_at)}${p.note ? ` (${p.note})` : ''}`
-    ).join('\n');
-
-    const netAmount = parseFloat(bill.net_amount || 0).toFixed(2);
-    const totalPaid = parseFloat(bill.total_paid || 0).toFixed(2);
-    const outstanding = parseFloat(bill.outstanding || 0).toFixed(2);
-
-    return [
-      `*Bill #${bill.id} - ${cfg.label}*`,
-      `--------------------`,
-      `*Party:* ${party}`,
-      `*Date:* ${date}`,
-      bill.note ? `*Note:* ${bill.note}` : null,
-      ``,
-      `*Items:*`,
-      itemLines || '  (none)',
-      ``,
-      `*Gross Total:* Rs.${parseFloat(bill.total_amount || 0).toFixed(2)}`,
-      discountLines ? discountLines : null,
-      `*Net Amount:* Rs.${netAmount}`,
-      bill.total_returned > 0 ? `*Returns Applied:* -Rs.${parseFloat(bill.total_returned).toFixed(2)}` : null,
-      bill.total_returned > 0 ? `*Adjusted Bill Amount:* Rs.${parseFloat(bill.adjusted_net_amount || 0).toFixed(2)}` : null,
-      ``,
-      paymentLines ? `*Payments:*\n${paymentLines}` : `*Payments:* None`,
-      ``,
-      `*Total Paid:* Rs.${totalPaid}`,
-      parseFloat(outstanding) > 0.01 ? `*Outstanding:* Rs.${outstanding}` : `*Fully Paid*`,
-    ].filter(line => line !== null).join('\n');
-  };
-
-  const openWhatsApp = async (message: string) => {
-    try {
-      const encoded = encodeURIComponent(message);
-      const whatsappUrl = `whatsapp://send?text=${encoded}`;
-      const supported = await Linking.canOpenURL(whatsappUrl);
-      if (supported) {
-        await Linking.openURL(whatsappUrl);
-      } else {
-        await Linking.openURL(`https://wa.me/?text=${encoded}`);
-      }
-    } catch {
-      Alert.alert('Error', 'Could not open WhatsApp. Please make sure it is installed.');
-    }
-  };
-
-  // Called from the Bill Detail modal
+  // Called from the Bill Detail modal — generates & shares formatted PDF
   const handleWhatsAppShare = async () => {
-    if (!selectedBill) return;
-    await openWhatsApp(buildWhatsAppMessage(selectedBill));
+    if (!selectedBill || whatsappSharingDetail) return;
+    try {
+      setWhatsappSharingDetail(true);
+      await exportBillPDF(selectedBill);
+    } catch (e: any) {
+      Alert.alert('Error', e?.message || 'Could not generate bill PDF.');
+    } finally {
+      setWhatsappSharingDetail(false);
+    }
   };
 
-  // Called from the bill card in the list — fetches full details first
+  // Called from the bill card in the list — fetches full details then shares PDF
   const handleCardWhatsAppShare = async (item: any) => {
+    if (whatsappSharingBillId !== null) return;
     try {
       setWhatsappSharingBillId(item.id);
       const res = await BillService.getBillById(item.id);
-      await openWhatsApp(buildWhatsAppMessage(res.data));
-    } catch {
-      Alert.alert('Error', 'Could not load bill details for sharing.');
+      await exportBillPDF(res.data);
+    } catch (e: any) {
+      Alert.alert('Error', e?.message || 'Could not generate bill PDF for sharing.');
     } finally {
       setWhatsappSharingBillId(null);
     }
@@ -1082,11 +1024,18 @@ const HistoryScreen = () => {
                 <TouchableOpacity
                   style={styles.whatsappBtn}
                   onPress={handleWhatsAppShare}
+                  disabled={whatsappSharingDetail}
                   activeOpacity={0.8}
                 >
                   <View style={styles.whatsappBtnInner}>
-                    <FontAwesome name='whatsapp' size={22} color='#fff' />
-                    <Text style={styles.whatsappBtnText}>Send on WhatsApp</Text>
+                    {whatsappSharingDetail ? (
+                      <ActivityIndicator size={20} color='#fff' />
+                    ) : (
+                      <FontAwesome name='whatsapp' size={22} color='#fff' />
+                    )}
+                    <Text style={styles.whatsappBtnText}>
+                      {whatsappSharingDetail ? 'Generating PDF...' : 'Send on WhatsApp'}
+                    </Text>
                   </View>
                 </TouchableOpacity>
               </ScrollView>

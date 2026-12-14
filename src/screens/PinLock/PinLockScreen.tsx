@@ -1,11 +1,12 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, memo } from 'react';
 import {
   View,
   StyleSheet,
-  TouchableOpacity,
+  Pressable,
   Image,
   Animated,
   Easing,
+  Text as RNText,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Delete, Lock } from 'lucide-react-native';
@@ -23,6 +24,30 @@ const KEYPAD_ROWS: Array<Array<string>> = [
   ['clear', '0', 'backspace'],
 ];
 
+interface DigitKeyProps {
+  digit: string;
+  disabled: boolean;
+  onPressDigit: (digit: string) => void;
+}
+
+const DigitKey = memo(function DigitKey({ digit, disabled, onPressDigit }: DigitKeyProps) {
+  return (
+    <Pressable
+      style={({ pressed }) => [
+        styles.keyButton,
+        pressed && !disabled && styles.keyButtonPressed,
+        disabled && styles.keyDisabled,
+      ]}
+      onPressIn={() => onPressDigit(digit)}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={`Digit ${digit}`}
+    >
+      <RNText style={styles.keyText}>{digit}</RNText>
+    </Pressable>
+  );
+});
+
 interface Props {
   lockGeneration: number;
   onUnlock: () => void;
@@ -34,31 +59,40 @@ export default function PinLockScreen({ lockGeneration, onUnlock }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [isValidating, setIsValidating] = useState(false);
 
+  const pinRef = useRef('');
+  const isValidatingRef = useRef(false);
   const shakeAnim = useRef(new Animated.Value(0)).current;
   const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rafRef = useRef<number | null>(null);
 
   const pinConfigured = isPinHashConfigured(EXPECTED_PIN_HASH);
 
-  const clearPendingTimer = useCallback(() => {
+  const clearPendingTimers = useCallback(() => {
     if (resetTimerRef.current) {
       clearTimeout(resetTimerRef.current);
       resetTimerRef.current = null;
+    }
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
     }
   }, []);
 
   // Reset partial PIN and error whenever a new lock cycle occurs (e.g. background -> foreground)
   useEffect(() => {
-    clearPendingTimer();
+    clearPendingTimers();
     shakeAnim.stopAnimation();
     shakeAnim.setValue(0);
+    pinRef.current = '';
+    isValidatingRef.current = false;
     setPin('');
     setError(null);
     setIsValidating(false);
-  }, [lockGeneration, clearPendingTimer, shakeAnim]);
+  }, [lockGeneration, clearPendingTimers, shakeAnim]);
 
   useEffect(() => {
-    return () => clearPendingTimer();
-  }, [clearPendingTimer]);
+    return () => clearPendingTimers();
+  }, [clearPendingTimers]);
 
   const triggerErrorShake = useCallback(() => {
     shakeAnim.stopAnimation();
@@ -75,55 +109,65 @@ export default function PinLockScreen({ lockGeneration, onUnlock }: Props) {
 
   const handleDigitPress = useCallback(
     (digit: string) => {
-      if (!pinConfigured || isValidating || pin.length >= PIN_LENGTH) {
+      if (!pinConfigured || isValidatingRef.current || pinRef.current.length >= PIN_LENGTH) {
         return;
       }
 
-      const nextPin = pin + digit;
+      const nextPin = pinRef.current + digit;
+      pinRef.current = nextPin;
       setPin(nextPin);
-      if (error) {
-        setError(null);
-      }
+      setError((prev) => (prev ? null : prev));
 
       if (nextPin.length === PIN_LENGTH) {
+        isValidatingRef.current = true;
         setIsValidating(true);
-        if (verifyPinHash(nextPin, EXPECTED_PIN_HASH)) {
-          setError(null);
-          setIsValidating(false);
-          setPin('');
-          onUnlock();
-        } else {
-          setError('Incorrect PIN. Please try again.');
-          triggerErrorShake();
-          clearPendingTimer();
-          resetTimerRef.current = setTimeout(() => {
-            setPin('');
+
+        // Let the 6th dot paint before running verification & mounting the main app
+        rafRef.current = requestAnimationFrame(() => {
+          rafRef.current = null;
+          if (verifyPinHash(nextPin, EXPECTED_PIN_HASH)) {
+            pinRef.current = '';
+            isValidatingRef.current = false;
+            setError(null);
             setIsValidating(false);
-            resetTimerRef.current = null;
-          }, 420);
-        }
+            setPin('');
+            onUnlock();
+          } else {
+            setError('Incorrect PIN. Please try again.');
+            triggerErrorShake();
+            clearPendingTimers();
+            resetTimerRef.current = setTimeout(() => {
+              pinRef.current = '';
+              isValidatingRef.current = false;
+              setPin('');
+              setIsValidating(false);
+              resetTimerRef.current = null;
+            }, 420);
+          }
+        });
       }
     },
-    [pin, pinConfigured, isValidating, error, onUnlock, triggerErrorShake, clearPendingTimer]
+    [pinConfigured, onUnlock, triggerErrorShake, clearPendingTimers]
   );
 
   const handleBackspace = useCallback(() => {
-    if (!pinConfigured || isValidating || pin.length === 0) {
+    if (!pinConfigured || isValidatingRef.current || pinRef.current.length === 0) {
       return;
     }
-    setPin((prev) => prev.slice(0, -1));
-    if (error) {
-      setError(null);
-    }
-  }, [pinConfigured, isValidating, pin.length, error]);
+    const nextPin = pinRef.current.slice(0, -1);
+    pinRef.current = nextPin;
+    setPin(nextPin);
+    setError((prev) => (prev ? null : prev));
+  }, [pinConfigured]);
 
   const handleClear = useCallback(() => {
-    if (!pinConfigured || isValidating || pin.length === 0) {
+    if (!pinConfigured || isValidatingRef.current || pinRef.current.length === 0) {
       return;
     }
+    pinRef.current = '';
     setPin('');
     setError(null);
-  }, [pinConfigured, isValidating, pin.length]);
+  }, [pinConfigured]);
 
   const statusMessage = !pinConfigured
     ? 'PIN is not configured. Set EXPO_PUBLIC_PIN_HASH in .env.'
@@ -194,29 +238,35 @@ export default function PinLockScreen({ lockGeneration, onUnlock }: Props) {
               if (key === 'clear') {
                 const canClear = pinConfigured && pin.length > 0 && !isValidating;
                 return (
-                  <TouchableOpacity
+                  <Pressable
                     key={key}
-                    style={[styles.keyAction, !canClear && styles.keyHidden]}
-                    onPress={handleClear}
+                    style={({ pressed }) => [
+                      styles.keyAction,
+                      pressed && canClear && styles.keyActionPressed,
+                      !canClear && styles.keyHidden,
+                    ]}
+                    onPressIn={handleClear}
                     disabled={!canClear}
-                    activeOpacity={0.6}
                     accessibilityRole="button"
                     accessibilityLabel="Clear PIN"
                   >
-                    <Text style={styles.clearText}>Clear</Text>
-                  </TouchableOpacity>
+                    <RNText style={styles.clearText}>Clear</RNText>
+                  </Pressable>
                 );
               }
 
               if (key === 'backspace') {
                 const canBackspace = pinConfigured && pin.length > 0 && !isValidating;
                 return (
-                  <TouchableOpacity
+                  <Pressable
                     key={key}
-                    style={[styles.keyAction, !canBackspace && styles.keyDisabled]}
-                    onPress={handleBackspace}
+                    style={({ pressed }) => [
+                      styles.keyAction,
+                      pressed && canBackspace && styles.keyActionPressed,
+                      !canBackspace && styles.keyDisabled,
+                    ]}
+                    onPressIn={handleBackspace}
                     disabled={!canBackspace}
-                    activeOpacity={0.6}
                     accessibilityRole="button"
                     accessibilityLabel="Delete last digit"
                   >
@@ -224,22 +274,17 @@ export default function PinLockScreen({ lockGeneration, onUnlock }: Props) {
                       size={24}
                       color={canBackspace ? theme.colors.text : theme.colors.textSecondary}
                     />
-                  </TouchableOpacity>
+                  </Pressable>
                 );
               }
 
               return (
-                <TouchableOpacity
+                <DigitKey
                   key={key}
-                  style={[styles.keyButton, !pinConfigured && styles.keyDisabled]}
-                  onPress={() => handleDigitPress(key)}
+                  digit={key}
                   disabled={!pinConfigured || isValidating}
-                  activeOpacity={0.65}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Digit ${key}`}
-                >
-                  <Text style={styles.keyText}>{key}</Text>
-                </TouchableOpacity>
+                  onPressDigit={handleDigitPress}
+                />
               );
             })}
           </View>
@@ -361,12 +406,20 @@ const styles = StyleSheet.create({
     shadowRadius: 3,
     elevation: 1,
   },
+  keyButtonPressed: {
+    backgroundColor: '#E2E8F0',
+    transform: [{ scale: 0.94 }],
+  },
   keyAction: {
     width: 72,
     height: 72,
     borderRadius: 36,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  keyActionPressed: {
+    backgroundColor: '#E2E8F0',
+    transform: [{ scale: 0.94 }],
   },
   keyDisabled: {
     opacity: 0.35,
