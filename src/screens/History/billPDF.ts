@@ -185,13 +185,14 @@ function getPartySectionLabel(type: string): string {
 // ─────────────────────────────────────────────────────────────────────────────
 
 function buildHTML(bill: any): string {
+  const isEstimate = Boolean(bill.is_estimate);
   const isGst = Boolean(bill.is_gst_bill);
-  const docTitle = getDocTitle(bill.type, isGst);
+  const docTitle = isEstimate ? 'ESTIMATE' : getDocTitle(bill.type, isGst);
   const partyName = bill.parties?.name || bill.entities?.name || '—';
   const billNumber = bill.company_bill_no ?? bill.id;
   const invoiceDisplay = bill.invoice_number
     ? `${bill.invoice_number}`
-    : `#${billNumber}`;
+    : (isEstimate ? `EST-${billNumber}` : `#${billNumber}`);
 
   const items: any[] = bill.bill_items || [];
   const grossTotal = Number(bill.total_amount || 0);
@@ -216,6 +217,7 @@ function buildHTML(bill: any): string {
   const sgstAmt = isGst ? taxableValue * (sgstPct / 100) : 0;
   const totalTaxAmt = cgstAmt + sgstAmt;
   const freightAmt = Number(bill.freight_charges || 0);
+  const roundOffAmt = Number(bill.round_off || 0);
   const netAmount = Number(bill.net_amount || 0);
   const totalReturned = Number(bill.total_returned || 0);
   const adjustedNetAmount = totalReturned > 0
@@ -272,10 +274,10 @@ function buildHTML(bill: any): string {
       </tr>
     `;
 
-  const hasExtraRows = discountRows.length > 0 || freightAmt > 0 || (isGst && totalTaxAmt > 0);
+  const hasExtraRows = discountRows.length > 0 || freightAmt > 0 || (isGst && totalTaxAmt > 0) || roundOffAmt !== 0;
 
   const extraRowsHTML = `
-    ${hasExtraRows && (discountRows.length > 0 || isGst || freightAmt > 0) ? `
+    ${hasExtraRows && (discountRows.length > 0 || isGst || freightAmt > 0 || roundOffAmt !== 0) ? `
       <tr class="sub-row">
         <td class="col-sl"></td>
         <td class="col-desc r" colspan="4" style="color:#444;">Sub Total</td>
@@ -311,6 +313,13 @@ function buildHTML(bill: any): string {
         <td class="col-sl"></td>
         <td class="col-desc r" colspan="4">Freight Charges</td>
         <td class="col-amt r">${fmtAmt(freightAmt)}</td>
+      </tr>
+    ` : ''}
+    ${roundOffAmt !== 0 ? `
+      <tr class="sub-row">
+        <td class="col-sl"></td>
+        <td class="col-desc r" colspan="4">Round Off</td>
+        <td class="col-amt r">${roundOffAmt < 0 ? `- ${fmtAmt(Math.abs(roundOffAmt))}` : fmtAmt(roundOffAmt)}</td>
       </tr>
     ` : ''}
   `;
@@ -368,7 +377,7 @@ function buildHTML(bill: any): string {
     </div>
   ` : '';
 
-  const paymentsHTML = `
+  const paymentsHTML = isEstimate ? '' : `
     <div class="payment-summary-box">
       <div class="payment-summary-row">
         <span>
@@ -660,7 +669,7 @@ function buildHTML(bill: any): string {
             </div>
           </td>
           <td class="meta-cell meta-left">
-            <span class="meta-label">${bill.invoice_number ? 'Invoice No.' : 'Bill No.'}</span>
+            <span class="meta-label">${isEstimate ? 'Estimate No.' : (bill.invoice_number ? 'Invoice No.' : 'Bill No.')}</span>
             <span class="meta-val">${esc(invoiceDisplay)}</span>
           </td>
           <td class="meta-cell">
@@ -670,12 +679,12 @@ function buildHTML(bill: any): string {
         </tr>
         <tr>
           <td class="meta-cell meta-left">
-            <span class="meta-label">Bill ID / Type</span>
-            <span class="meta-val">#${esc(billNumber)} &bull; ${esc(getTypeLabel(bill.type))}</span>
+            <span class="meta-label">${isEstimate ? 'Document Type' : 'Bill ID / Type'}</span>
+            <span class="meta-val">${isEstimate ? `Estimate &bull; ${esc(getTypeLabel(bill.type))}` : `#${esc(billNumber)} &bull; ${esc(getTypeLabel(bill.type))}`}</span>
           </td>
           <td class="meta-cell">
             <span class="meta-label">Mode/Terms of Payment</span>
-            <span class="meta-val">${esc(paymentStatus)}</span>
+            <span class="meta-val">${esc(isEstimate ? 'Estimate' : paymentStatus)}</span>
           </td>
         </tr>
         <tr>
@@ -748,11 +757,13 @@ function buildHTML(bill: any): string {
     <div class="declaration-box">
       ${isGst ? `<div class="pan-line">Company's PAN &nbsp;&nbsp; : &nbsp; <b>AMCPM7366F</b></div>` : ''}
       <div><u>Declaration</u></div>
-      <div>We declare that this ${isGst ? 'invoice' : 'bill'} shows the actual price of the goods described and that all particulars are true and correct.</div>
+      <div>${isEstimate
+        ? 'We declare that this estimate shows the estimated price of the goods described and does not constitute a final tax invoice or ledger entry.'
+        : `We declare that this ${isGst ? 'invoice' : 'bill'} shows the actual price of the goods described and that all particulars are true and correct.`}</div>
     </div>
   </div>
 
-  <div class="computer-note">This is a Computer Generated ${isGst ? 'Invoice' : 'Bill'}</div>
+  <div class="computer-note">This is a Computer Generated ${isEstimate ? 'Estimate' : (isGst ? 'Invoice' : 'Bill')}</div>
 
 </body>
 </html>`;
@@ -775,7 +786,7 @@ export async function exportBillPDF(bill: any): Promise<void> {
 
   const billRef = bill.invoice_number
     ? `${bill.invoice_number}`
-    : `Bill_${bill.company_bill_no ?? bill.id}`;
+    : (bill.is_estimate ? `Estimate_${bill.company_bill_no ?? bill.id}` : `Bill_${bill.company_bill_no ?? bill.id}`);
   const fileTitle = String(billRef).trim();
   const safeFileName = `${fileTitle.replace(/[^a-zA-Z0-9._-]/g, '_')}.pdf`;
   const targetDir = FileSystem.cacheDirectory || FileSystem.documentDirectory;

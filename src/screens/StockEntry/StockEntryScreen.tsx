@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
-  View, StyleSheet, TouchableOpacity, ScrollView,
+  View, StyleSheet, TouchableOpacity, ScrollView, ScrollView as RNScrollView,
   FlatList, ActivityIndicator, Platform, BackHandler, Alert,
   Modal, KeyboardAvoidingView
 } from 'react-native';
@@ -11,9 +11,9 @@ import { theme } from '../../theme';
 import {
   ArrowUpRight, ArrowDownLeft, RotateCcw, ChevronDown,
   Search, X, Trash2, Percent, CreditCard, Banknote, RotateCw,
-  Plus, Package, Users, Eye, AlertCircle
+  Plus, Package, Users, AlertCircle
 } from 'lucide-react-native';
-import { BillService, ProductService, PartyService, CategoryService, BillFilters } from '../../services/api';
+import { BillService, ProductService, PartyService, CategoryService } from '../../services/api';
 import Toast from 'react-native-toast-message';
 import { useLanguage } from '../../context/LanguageContext';
 import { useCompany } from '../../context/CompanyContext';
@@ -25,9 +25,6 @@ interface LineItem {
   product: any | null;
   quantity: string;
   price: string;
-  maxQuantity?: number;
-  originalQuantity?: number;
-  alreadyReturned?: number;
 }
 
 const BILL_TYPES: { key: BillType; icon: any }[] = [
@@ -52,7 +49,6 @@ const StockEntryScreen = () => {
   const [products, setProducts] = useState<any[]>([]);
   const [parties, setParties] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
-  const [recentBills, setRecentBills] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
 
@@ -70,12 +66,8 @@ const StockEntryScreen = () => {
   const [newPartyNameInput, setNewPartyNameInput] = useState('');
   const [creatingParty, setCreatingParty] = useState(false);
 
-  // ── View Original Bill Modal State ───────────────────────
-  const [showViewOriginalBillModal, setShowViewOriginalBillModal] = useState(false);
-
   // ── Selection state ─────────────────────────────────────
   const [selectedParty, setSelectedParty] = useState<any>(null);
-  const [originalBill, setOriginalBill] = useState<any>(null);
 
   // ── Line items ──────────────────────────────────────────
   const [items, setItems] = useState<LineItem[]>([{ id: uid(), product: null, quantity: '', price: '' }]);
@@ -91,6 +83,7 @@ const StockEntryScreen = () => {
   // ── Invoice & Freight (ACP / Handles only) ───────────────
   const [invoiceNumber, setInvoiceNumber] = useState('');
   const [freightCharges, setFreightCharges] = useState('');
+  const [roundOff, setRoundOff] = useState('');
 
   // ── Optional fields ─────────────────────────────────────
   const [note, setNote] = useState('');
@@ -99,14 +92,13 @@ const StockEntryScreen = () => {
 
   // ── Modal state ─────────────────────────────────────────
   const [modal, setModal] = useState<
-    'none' | 'party' | 'bill' | { itemId: string }
+    'none' | 'party' | { itemId: string }
   >('none');
   const [searchQuery, setSearchQuery] = useState('');
 
   // ── Clear Bill Form Fields ──────────────────────────────
   const clearBillFields = useCallback(() => {
     setSelectedParty(null);
-    setOriginalBill(null);
     setItems([{ id: uid(), product: null, quantity: '', price: '' }]);
     setDiscounts(['']);
     setIsGstBill(false);
@@ -114,6 +106,7 @@ const StockEntryScreen = () => {
     setSgstPct('');
     setInvoiceNumber('');
     setFreightCharges('');
+    setRoundOff('');
     setNote('');
     setPayMode(null);
     setPayAmount('');
@@ -121,7 +114,6 @@ const StockEntryScreen = () => {
     setSearchQuery('');
     setShowCreateProductModal(false);
     setShowCreatePartyModal(false);
-    setShowViewOriginalBillModal(false);
     setNewProdName('');
     setNewProdPrice('');
     setNewProdUnit('');
@@ -168,7 +160,6 @@ const StockEntryScreen = () => {
 
   useEffect(() => {
     const back = () => {
-      if (showViewOriginalBillModal) { setShowViewOriginalBillModal(false); return true; }
       if (showCreatePartyModal) { setShowCreatePartyModal(false); return true; }
       if (showCreateProductModal) { setShowCreateProductModal(false); return true; }
       if (modal !== 'none') { setModal('none'); return true; }
@@ -176,25 +167,19 @@ const StockEntryScreen = () => {
     };
     const h = BackHandler.addEventListener('hardwareBackPress', back);
     return () => h.remove();
-  }, [modal, showCreateProductModal, showCreatePartyModal, showViewOriginalBillModal]);
+  }, [modal, showCreateProductModal, showCreatePartyModal]);
 
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [prodRes, entRes, billRes, catRes] = await Promise.all([
+      const [prodRes, entRes, catRes] = await Promise.all([
         ProductService.getProducts(),
         PartyService.getParties(),
-        BillService.getBills({ type: 'purchase' } as BillFilters),
         CategoryService.getCategories(),
       ]);
       setProducts(prodRes.data);
       setParties(entRes.data);
       setCategories(catRes.data);
-      // Load recent bills for return reference (both purchase and sell)
-      const [sellBillRes] = await Promise.all([
-        BillService.getBills({ type: 'sell' } as BillFilters),
-      ]);
-      setRecentBills([...billRes.data, ...sellBillRes.data]);
     } catch (e) {
       Toast.show({ type: 'error', text1: 'Fetch Failed', text2: 'Could not load data' });
     } finally {
@@ -324,85 +309,6 @@ const StockEntryScreen = () => {
     }
   };
 
-  // ── Handle Select Original Bill ──────────────────────────
-  const handleSelectOriginalBill = async (billItem: any) => {
-    setModal('none');
-    setSearchQuery('');
-    try {
-      // Refresh or get latest products so that real stock counts are always up-to-date
-      let currentProducts = products;
-      try {
-        const prodRes = await ProductService.getProducts();
-        if (prodRes?.data && Array.isArray(prodRes.data)) {
-          currentProducts = prodRes.data;
-          setProducts(prodRes.data);
-        }
-      } catch {
-        // Fallback to existing state products
-      }
-
-      // 1. Fetch full bill details with annotated return quantities
-      const res = await BillService.getBillById(billItem.id);
-      const fullBill = res.data;
-      setOriginalBill(fullBill);
-
-      // 2. Autofill Party
-      const matchingParty = parties.find((p: any) => p.id === (fullBill.party_id || fullBill.parties?.id));
-      if (matchingParty) {
-        setSelectedParty(matchingParty);
-      } else if (fullBill.parties) {
-        setSelectedParty(fullBill.parties);
-      } else if (fullBill.party_id) {
-        setSelectedParty({ id: fullBill.party_id, name: fullBill.entities?.name || `Party #${fullBill.party_id}` });
-      }
-
-      // 3. Pre-populate line items with returnable items from original bill
-      const returnableLines = (fullBill.bill_items || [])
-        .filter((bi: any) => {
-          const retQty = bi.returnable_quantity !== undefined ? bi.returnable_quantity : bi.quantity;
-          return retQty > 0;
-        })
-        .map((bi: any) => {
-          const matchedProd = currentProducts.find((p: any) => p.id === bi.product_id);
-          return {
-            id: uid(),
-            product: matchedProd
-              ? { ...matchedProd }
-              : {
-                id: bi.product_id,
-                name: bi.products?.name || `Product #${bi.product_id}`,
-                quantity: bi.products?.quantity ?? 0,
-                price: bi.price,
-              },
-            quantity: '',
-            price: parseFloat(bi.price).toString(),
-            maxQuantity: bi.returnable_quantity !== undefined ? bi.returnable_quantity : bi.quantity,
-            originalQuantity: bi.quantity,
-            alreadyReturned: bi.returned_quantity ?? 0,
-          };
-        });
-
-      if (returnableLines.length > 0) {
-        setItems(returnableLines);
-        Toast.show({
-          type: 'info',
-          text1: 'Original Bill Loaded',
-          text2: `Party & ${returnableLines.length} returnable items selected`,
-        });
-      } else {
-        Toast.show({
-          type: 'info',
-          text1: 'All Items Returned',
-          text2: 'All items on this bill have already been fully returned.',
-        });
-        setItems([{ id: uid(), product: null, quantity: '', price: '' }]);
-      }
-    } catch (err: any) {
-      setOriginalBill(billItem);
-      if (billItem.parties) setSelectedParty(billItem.parties);
-    }
-  };
-
   // ── Computed totals ──────────────────────────────────────
   const itemSubtotals = items.map(item => {
     const q = parseFloat(item.quantity) || 0;
@@ -417,10 +323,12 @@ const StockEntryScreen = () => {
   const cgstAmount = isGstBill ? netAmountAfterDiscount * ((parseFloat(cgstPct) || 0) / 100) : 0;
   const sgstAmount = isGstBill ? netAmountAfterDiscount * ((parseFloat(sgstPct) || 0) / 100) : 0;
   const freightAmount = showInvoiceFreight ? (parseFloat(freightCharges) || 0) : 0;
-  const netAmount = netAmountAfterDiscount + cgstAmount + sgstAmount + freightAmount;
+  const parsedRoundOff = parseFloat(roundOff);
+  const roundOffAmount = Number.isFinite(parsedRoundOff) ? parsedRoundOff : 0;
+  const subTotalBeforeRoundOff = netAmountAfterDiscount + cgstAmount + sgstAmount + freightAmount;
+  const netAmount = Math.max(0, subTotalBeforeRoundOff + roundOffAmount);
 
   // ── Helpers ──────────────────────────────────────────────
-  const isReturn = type === 'purchase_return' || type === 'sell_return';
 
   const addItem = () =>
     setItems(prev => [...prev, { id: uid(), product: null, quantity: '', price: '' }]);
@@ -443,10 +351,6 @@ const StockEntryScreen = () => {
       Toast.show({ type: 'error', text1: 'Validation', text2: 'Please select a party' });
       return;
     }
-    if (isReturn && !originalBill) {
-      Toast.show({ type: 'error', text1: 'Validation', text2: 'Please select the original bill' });
-      return;
-    }
     for (const item of items) {
       if (!item.product) {
         Toast.show({ type: 'error', text1: 'Validation', text2: 'Please select a product for every item' });
@@ -460,38 +364,6 @@ const StockEntryScreen = () => {
       }
       if (!p || p <= 0) {
         Toast.show({ type: 'error', text1: 'Validation', text2: `Invalid price for ${item.product.name}` });
-        return;
-      }
-
-      // Return quantity limit check against original bill
-      if (isReturn && originalBill) {
-        const origItem = (originalBill.bill_items || []).find((bi: any) => bi.product_id === item.product.id);
-        if (!origItem) {
-          Toast.show({
-            type: 'error',
-            text1: 'Validation Error',
-            text2: `${item.product.name} was not in original bill #${originalBill.id}`,
-          });
-          return;
-        }
-        const maxAllowed = origItem.returnable_quantity !== undefined ? origItem.returnable_quantity : Number(origItem.quantity);
-        if (q > maxAllowed + 0.0001) {
-          Toast.show({
-            type: 'error',
-            text1: 'Excess Return Quantity',
-            text2: `${t.cannotReturnMoreThan} ${maxAllowed} for ${item.product.name}`,
-          });
-          return;
-        }
-      }
-
-      // Client-side stock check
-      if ((type === 'sell' || type === 'purchase_return') && q > item.product.quantity) {
-        Toast.show({
-          type: 'error',
-          text1: 'Insufficient Stock',
-          text2: `${item.product.name}: available ${item.product.quantity}`,
-        });
         return;
       }
     }
@@ -510,6 +382,16 @@ const StockEntryScreen = () => {
       }
     }
 
+    const trimmedRoundOff = roundOff.trim();
+    if (trimmedRoundOff !== '' && trimmedRoundOff !== '-' && trimmedRoundOff !== '+' && !Number.isFinite(parsedRoundOff)) {
+      Toast.show({ type: 'error', text1: 'Validation', text2: 'Enter a valid Round Off amount (e.g. -0.50 or 0.50)' });
+      return;
+    }
+    if (subTotalBeforeRoundOff + roundOffAmount < 0) {
+      Toast.show({ type: 'error', text1: 'Validation', text2: 'Round off cannot make net amount negative' });
+      return;
+    }
+
     const payAmt = parseFloat(payAmount) || 0;
     if (payMode && payAmt > netAmount + 0.001) {
       Toast.show({ type: 'error', text1: 'Validation', text2: `Payment exceeds net amount ₹${netAmount.toFixed(2)}` });
@@ -521,7 +403,6 @@ const StockEntryScreen = () => {
       const billRes = await BillService.createBill({
         type,
         party_id: selectedParty.id,
-        original_bill_id: originalBill?.id,
         items: items.map(i => ({
           product_id: i.product!.id,
           quantity: parseFloat(i.quantity),
@@ -535,6 +416,7 @@ const StockEntryScreen = () => {
         sgst_percent: isGstBill ? (parseFloat(sgstPct) || 0) : undefined,
         invoice_number: showInvoiceFreight && invoiceNumber.trim() ? invoiceNumber.trim() : undefined,
         freight_charges: showInvoiceFreight && freightAmount > 0 ? freightAmount : undefined,
+        round_off: roundOffAmount !== 0 ? roundOffAmount : undefined,
         note: note.trim() || undefined,
       });
 
@@ -565,23 +447,9 @@ const StockEntryScreen = () => {
   const filteredParties = parties.filter(p =>
     p.name.toLowerCase().includes(searchQuery.toLowerCase())
   );
-  const filteredProducts = products.filter(p => {
-    const matchesSearch = p.name.toLowerCase().includes(searchQuery.toLowerCase());
-    if (isReturn && originalBill && originalBill.bill_items) {
-      const isFromOriginal = originalBill.bill_items.some((bi: any) => bi.product_id === p.id);
-      return matchesSearch && isFromOriginal;
-    }
-    return matchesSearch;
-  });
-  const filteredBills = recentBills.filter(b => {
-    const expectedType = type === 'purchase_return' ? 'purchase' : 'sell';
-    const matchType = b.type === expectedType;
-    const matchSearch = searchQuery
-      ? (b.parties?.name || b.entities?.name)?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      String(b.id).includes(searchQuery)
-      : true;
-    return matchType && matchSearch;
-  });
+  const filteredProducts = products.filter(p =>
+    p.name.toLowerCase().includes(searchQuery.toLowerCase())
+  );
 
   // ── Discount breakdown label ─────────────────────────────
   const discountSteps = (() => {
@@ -649,7 +517,11 @@ const StockEntryScreen = () => {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        nestedScrollEnabled
+      >
         <View style={styles.header}>
           <Text style={styles.title}>{t.stockEntry}</Text>
           <TouchableOpacity style={styles.refreshButton} onPress={fetchData} activeOpacity={0.7}>
@@ -670,55 +542,17 @@ const StockEntryScreen = () => {
           </View>
         </View>
 
-        {/* ── Original bill (for returns) ── */}
-        {isReturn && (
-          <View style={styles.inputGroup}>
-            <View style={styles.originalBillHeaderRow}>
-              <Text style={styles.label}>{t.originalBill}</Text>
-              {originalBill && (
-                <TouchableOpacity
-                  style={styles.viewOrigBillBtn}
-                  onPress={() => setShowViewOriginalBillModal(true)}
-                  activeOpacity={0.7}
-                >
-                  <Eye size={14} color={theme.colors.primary} />
-                  <Text style={styles.viewOrigBillBtnText}>{t.viewOriginalBill}</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-            <TouchableOpacity
-              style={styles.picker}
-              onPress={() => { setSearchQuery(''); setModal('bill'); }}
-            >
-              <Text style={[styles.pickerText, originalBill && { color: theme.colors.text }]}>
-                {originalBill
-                  ? `Bill #${originalBill.id} — ${originalBill.parties?.name || originalBill.entities?.name || ''}`
-                  : t.selectBill}
-              </Text>
-              <ChevronDown size={20} color={theme.colors.textSecondary} />
-            </TouchableOpacity>
-          </View>
-        )}
-
         {/* ── Party picker ── */}
         <View style={styles.inputGroup}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <Text style={styles.label}>{t.party} *</Text>
-            {isReturn && originalBill && (
-              <Text style={styles.lockedPartyBadge}>Autofilled from Bill #{originalBill.id}</Text>
-            )}
-          </View>
+          <Text style={styles.label}>{t.party} *</Text>
           <TouchableOpacity
-            style={[styles.picker, isReturn && originalBill && styles.pickerDisabled]}
-            disabled={isReturn && Boolean(originalBill)}
+            style={styles.picker}
             onPress={() => { setSearchQuery(''); setModal('party'); }}
           >
             <Text style={[styles.pickerText, selectedParty && { color: theme.colors.text }]}>
               {selectedParty ? selectedParty.name : t.selectParty}
             </Text>
-            {(!isReturn || !originalBill) && (
-              <ChevronDown size={20} color={theme.colors.textSecondary} />
-            )}
+            <ChevronDown size={20} color={theme.colors.textSecondary} />
           </TouchableOpacity>
         </View>
 
@@ -758,12 +592,7 @@ const StockEntryScreen = () => {
               <View style={[styles.inputGroup, { flex: 1 }]}>
                 <Text style={styles.label}>{t.quantity}</Text>
                 <TextInput
-                  style={[
-                    styles.input,
-                    ((isReturn && originalBill && item.maxQuantity !== undefined && parseFloat(item.quantity) > item.maxQuantity) ||
-                     ((type === 'sell' || type === 'purchase_return') && item.product && parseFloat(item.quantity) > item.product.quantity)) &&
-                    styles.inputError,
-                  ]}
+                  style={styles.input}
                   placeholder="0"
                   keyboardType="numeric"
                   value={item.quantity}
@@ -774,8 +603,7 @@ const StockEntryScreen = () => {
               <View style={[styles.inputGroup, { flex: 1 }]}>
                 <Text style={styles.label}>{t.price}</Text>
                 <TextInput
-                  style={[styles.input, isReturn && originalBill && styles.pickerDisabled]}
-                  editable={!isReturn || !originalBill}
+                  style={styles.input}
                   placeholder="0.00"
                   keyboardType="numeric"
                   value={item.price}
@@ -784,33 +612,6 @@ const StockEntryScreen = () => {
                 />
               </View>
             </View>
-
-            {/* Return Item Limit Hint */}
-            {isReturn && originalBill && item.maxQuantity !== undefined && (
-              <View style={styles.returnItemLimitContainer}>
-                <Text style={styles.returnItemLimitText}>
-                  {t.maxReturnable}: <Text style={{ fontWeight: '700', color: theme.colors.text }}>{item.maxQuantity}</Text>  ({t.originalQuantity}: {item.originalQuantity}{item.alreadyReturned ? `, ${t.alreadyReturned}: ${item.alreadyReturned}` : ''})
-                </Text>
-                {parseFloat(item.quantity) > item.maxQuantity && (
-                  <View style={styles.inlineErrorBox}>
-                    <AlertCircle size={14} color={theme.colors.error} style={{ flexShrink: 0 }} />
-                    <Text style={styles.inlineErrorText}>
-                      {t.exceedsReturnableQty} ({t.cannotReturnMoreThan} {item.maxQuantity})
-                    </Text>
-                  </View>
-                )}
-              </View>
-            )}
-
-            {/* Insufficient Stock Warning for Sell or Purchase Return */}
-            {(type === 'sell' || type === 'purchase_return') && item.product && parseFloat(item.quantity) > item.product.quantity && (
-              <View style={styles.inlineErrorBox}>
-                <AlertCircle size={14} color={theme.colors.error} style={{ flexShrink: 0 }} />
-                <Text style={styles.inlineErrorText}>
-                  {item.product.name}: {t.stock} {item.product.quantity}
-                </Text>
-              </View>
-            )}
 
             {/* Item subtotal */}
             {item.product && item.quantity && item.price && (
@@ -964,6 +765,7 @@ const StockEntryScreen = () => {
             onChangeText={setNote}
             placeholderTextColor={theme.colors.textSecondary}
             multiline
+            scrollEnabled={false}
           />
         </View>
 
@@ -1018,6 +820,25 @@ const StockEntryScreen = () => {
           </View>
         )}
 
+        {/* ── Round Off (optional) ── */}
+        <View style={styles.inputGroup}>
+          <View style={styles.sectionTitleRow}>
+            <Text style={styles.label}>Round Off</Text>
+            <Text style={styles.roundOffHint}>Use - for negative (e.g. -0.50)</Text>
+          </View>
+          <TextInput
+            style={styles.input}
+            placeholder="0.00 (or -0.50)"
+            keyboardType={Platform.OS === 'ios' ? 'numbers-and-punctuation' : 'default'}
+            value={roundOff}
+            onChangeText={(v) => {
+              const cleaned = v.replace(/[^0-9.\-+]/g, '');
+              setRoundOff(cleaned);
+            }}
+            placeholderTextColor={theme.colors.textSecondary}
+          />
+        </View>
+
         {/* ── Summary card ── */}
         <View style={styles.summaryCard}>
           <View style={styles.summaryRow}>
@@ -1051,6 +872,16 @@ const StockEntryScreen = () => {
                 </View>
               )}
             </>
+          )}
+          {roundOffAmount !== 0 && (
+            <View style={styles.summaryRow}>
+              <Text style={styles.summaryLabel}>Round Off</Text>
+              <Text style={styles.summaryValue}>
+                {roundOffAmount < 0
+                  ? `- ₹${Math.abs(roundOffAmount).toFixed(2)}`
+                  : `+ ₹${roundOffAmount.toFixed(2)}`}
+              </Text>
+            </View>
           )}
           <View style={[styles.summaryRow, styles.summaryTotal]}>
             <Text style={[styles.summaryTotalLabel, { color: '#000000' }]}>{t.netAmount}</Text>
@@ -1181,9 +1012,7 @@ const StockEntryScreen = () => {
         <View style={styles.modalOverlay}>
           <SafeAreaView style={styles.modalContainer}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
-                {isReturn && originalBill ? t.onlyOriginalItems : t.selectProduct}
-              </Text>
+              <Text style={styles.modalTitle}>{t.selectProduct}</Text>
               <TouchableOpacity onPress={() => setModal('none')}>
                 <X size={24} color={theme.colors.text} />
               </TouchableOpacity>
@@ -1207,7 +1036,7 @@ const StockEntryScreen = () => {
               keyExtractor={i => String(i.id)}
               contentContainerStyle={{ paddingHorizontal: theme.spacing.lg, paddingBottom: 40 }}
               ListHeaderComponent={
-                !isReturn && searchQuery.trim().length > 0 && !filteredProducts.some(p => p.name.toLowerCase() === searchQuery.trim().toLowerCase()) ? (
+                searchQuery.trim().length > 0 && !filteredProducts.some(p => p.name.toLowerCase() === searchQuery.trim().toLowerCase()) ? (
                   <TouchableOpacity
                     style={styles.createItemQuickRow}
                     onPress={() => handleOpenCreateProduct(searchQuery.trim())}
@@ -1235,109 +1064,41 @@ const StockEntryScreen = () => {
                       {t.noItemsFound}
                     </Text>
                     <Text style={styles.noResultsSub}>
-                      {isReturn && originalBill
-                        ? `"${searchQuery.trim()}" was not found in original bill #${originalBill.id}.`
-                        : `No item matches "${searchQuery.trim()}". Create it now to proceed.`}
+                      {`No item matches "${searchQuery.trim()}". Create it now to proceed.`}
                     </Text>
-                    {!isReturn && (
-                      <TouchableOpacity
-                        style={styles.createItemPromptBtn}
-                        onPress={() => handleOpenCreateProduct(searchQuery.trim())}
-                        activeOpacity={0.8}
-                      >
-                        <Plus size={16} color="#FFF" />
-                        <Text style={styles.createItemPromptBtnText}>
-                          Create "{searchQuery.trim()}"
-                        </Text>
-                      </TouchableOpacity>
-                    )}
+                    <TouchableOpacity
+                      style={styles.createItemPromptBtn}
+                      onPress={() => handleOpenCreateProduct(searchQuery.trim())}
+                      activeOpacity={0.8}
+                    >
+                      <Plus size={16} color="#FFF" />
+                      <Text style={styles.createItemPromptBtnText}>
+                        Create "{searchQuery.trim()}"
+                      </Text>
+                    </TouchableOpacity>
                   </View>
                 ) : (
                   <Text style={styles.emptyText}>{t.noItemsFound}</Text>
                 )
               }
               renderItem={({ item }) => {
-                const origBi = isReturn && originalBill
-                  ? (originalBill.bill_items || []).find((bi: any) => bi.product_id === item.id)
-                  : null;
-                const maxReturnable = origBi ? (origBi.returnable_quantity !== undefined ? origBi.returnable_quantity : origBi.quantity) : undefined;
-                const origPrice = origBi ? parseFloat(origBi.price).toString() : parseFloat(item.price).toString();
-                const isFullyReturned = maxReturnable !== undefined && maxReturnable <= 0;
+                const defaultPrice = parseFloat(item.price).toString();
 
                 return (
                   <TouchableOpacity
-                    style={[styles.modalItem, isFullyReturned && { opacity: 0.5 }]}
-                    disabled={isFullyReturned}
+                    style={styles.modalItem}
                     onPress={() => {
                       const itemId = (modal as { itemId: string }).itemId;
                       updateItem(itemId, {
                         product: item,
-                        price: origPrice,
-                        maxQuantity: maxReturnable,
-                        originalQuantity: origBi?.quantity,
-                        alreadyReturned: origBi?.returned_quantity ?? 0,
+                        price: defaultPrice,
                       });
                       setModal('none');
                     }}
                   >
                     <Text style={styles.modalItemName}>{item.name}</Text>
                     <Text style={styles.modalItemSub}>
-                      {isReturn && origBi
-                        ? `${t.originalQuantity}: ${origBi.quantity}  •  ${t.alreadyReturned}: ${origBi.returned_quantity ?? 0}  •  ${t.maxReturnable}: ${maxReturnable}`
-                        : `${t.stock}: ${item.quantity}  •  ₹${parseFloat(item.price).toFixed(2)}`}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              }}
-            />
-          </SafeAreaView>
-        </View>
-      )}
-
-      {/* Original Bill Modal */}
-      {modal === 'bill' && (
-        <View style={styles.modalOverlay}>
-          <SafeAreaView style={styles.modalContainer}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>{t.selectBill}</Text>
-              <TouchableOpacity onPress={() => setModal('none')}>
-                <X size={24} color={theme.colors.text} />
-              </TouchableOpacity>
-            </View>
-            <View style={styles.modalSearch}>
-              <Search size={18} color={theme.colors.textSecondary} />
-              <TextInput
-                style={styles.modalSearchInput}
-                placeholder={t.searchBills}
-                value={searchQuery}
-                onChangeText={setSearchQuery}
-              />
-            </View>
-            <FlatList
-              data={filteredBills}
-              keyExtractor={i => String(i.id)}
-              contentContainerStyle={{ paddingHorizontal: theme.spacing.lg, paddingBottom: 40 }}
-              ListEmptyComponent={
-                <Text style={styles.emptyText}>No bills found</Text>
-              }
-              renderItem={({ item }) => {
-                const partyName = item.parties?.name || item.entities?.name || `Party #${item.party_id}`;
-                const adjAmount = item.adjusted_net_amount !== undefined ? item.adjusted_net_amount : item.net_amount;
-                return (
-                  <TouchableOpacity
-                    style={styles.modalItem}
-                    onPress={() => handleSelectOriginalBill(item)}
-                  >
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <Text style={styles.modalItemName}>Bill #{item.id} — {partyName}</Text>
-                      {item.return_count > 0 && (
-                        <View style={styles.hasReturnsBadge}>
-                          <Text style={styles.hasReturnsBadgeText}>{item.return_count} Returns</Text>
-                        </View>
-                      )}
-                    </View>
-                    <Text style={styles.modalItemSub}>
-                      ₹{parseFloat(adjAmount).toFixed(2)}{item.total_returned > 0 ? ` (orig ₹${parseFloat(item.net_amount).toFixed(2)})` : ''}  •  {item.bill_date?.split('T')[0]}
+                      {`${t.stock}: ${item.quantity}  •  ₹${parseFloat(item.price).toFixed(2)}`}
                     </Text>
                   </TouchableOpacity>
                 );
@@ -1419,7 +1180,7 @@ const StockEntryScreen = () => {
             <View style={styles.inputGroup}>
               <Text style={styles.label}>{t.category} *</Text>
               {categories.length > 0 ? (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                <RNScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
                   {categories.map((cat: any) => {
                     const isSel = newProdCategoryId === cat.id;
                     return (
@@ -1434,7 +1195,7 @@ const StockEntryScreen = () => {
                       </TouchableOpacity>
                     );
                   })}
-                </ScrollView>
+                </RNScrollView>
               ) : (
                 <TextInput
                   style={styles.input}
@@ -1535,163 +1296,6 @@ const StockEntryScreen = () => {
             </View>
           </View>
         </KeyboardAvoidingView>
-      </Modal>
-      {/* ── View Original Bill Modal ── */}
-      <Modal
-        visible={showViewOriginalBillModal}
-        animationType="slide"
-        transparent
-        onRequestClose={() => setShowViewOriginalBillModal(false)}
-      >
-        <View style={styles.viewOrigModalOverlay}>
-          <TouchableOpacity
-            style={StyleSheet.absoluteFill}
-            activeOpacity={1}
-            onPress={() => setShowViewOriginalBillModal(false)}
-          />
-          <View style={[styles.viewOrigModalCard, { paddingBottom: Math.max(insets.bottom, 16) + 16 }]}>
-            <View style={styles.viewOrigModalHeader}>
-              <View>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <Text style={styles.viewOrigModalTitle}>
-                    Bill #{originalBill?.id}
-                  </Text>
-                  <View style={[
-                    styles.typeBadge,
-                    { backgroundColor: (originalBill?.type === 'purchase' ? '#1A1A1A' : '#333333') }
-                  ]}>
-                    <Text style={styles.typeBadgeText}>
-                      {originalBill?.type?.toUpperCase()}
-                    </Text>
-                  </View>
-                </View>
-                <Text style={styles.viewOrigModalSubtitle}>
-                  {originalBill?.parties?.name || selectedParty?.name || 'Party'}  •  {originalBill?.bill_date?.split('T')[0]}
-                </Text>
-              </View>
-              <TouchableOpacity
-                onPress={() => setShowViewOriginalBillModal(false)}
-                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-              >
-                <X size={22} color={theme.colors.text} />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView style={{ maxHeight: 400 }} showsVerticalScrollIndicator={false}>
-              {/* Items Table */}
-              <Text style={styles.origSectionHeader}>{t.itemsLabel}</Text>
-              {(originalBill?.bill_items || []).map((bi: any, index: number) => {
-                const retQty = bi.returned_quantity ?? 0;
-                const maxQty = bi.returnable_quantity !== undefined ? bi.returnable_quantity : bi.quantity;
-                return (
-                  <View key={bi.id || index} style={styles.origItemRow}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.origItemName}>{bi.products?.name || `Item #${bi.product_id}`}</Text>
-                      <Text style={styles.origItemMeta}>
-                        ₹{parseFloat(bi.price).toFixed(2)} × {bi.quantity}  =  ₹{(bi.quantity * bi.price).toFixed(2)}
-                      </Text>
-                      {retQty > 0 && (
-                        <Text style={styles.origItemReturned}>
-                          {t.alreadyReturned}: {retQty}  •  {t.maxReturnable}: {maxQty}
-                        </Text>
-                      )}
-                    </View>
-                    <View style={styles.origItemStatus}>
-                      <Text style={[styles.origItemReturnable, maxQty === 0 && { color: theme.colors.textSecondary }]}>
-                        {maxQty > 0 ? `${maxQty} returnable` : 'Fully Returned'}
-                      </Text>
-                    </View>
-                  </View>
-                );
-              })}
-
-              {/* Linked Return Bills References */}
-              {originalBill?.return_bills && originalBill.return_bills.length > 0 && (
-                <View style={styles.linkedReturnsContainer}>
-                  <Text style={styles.origSectionHeader}>{t.linkedReturnBills}</Text>
-                  {originalBill.return_bills.map((rb: any) => (
-                    <View key={rb.id} style={styles.linkedReturnRow}>
-                      <View>
-                        <Text style={styles.linkedReturnTitle}>Return Bill #{rb.id}</Text>
-                        <Text style={styles.linkedReturnDate}>{rb.bill_date?.split('T')[0]}</Text>
-                      </View>
-                      <Text style={styles.linkedReturnAmount}>- ₹{parseFloat(rb.net_amount).toFixed(2)}</Text>
-                    </View>
-                  ))}
-                </View>
-              )}
-
-              {/* Financial summary */}
-              <View style={styles.origFinancialCard}>
-                <View style={styles.origFinancialRow}>
-                  <Text style={styles.origFinancialLabel}>{t.totalBeforeDiscount}</Text>
-                  <Text style={styles.origFinancialValue}>₹{parseFloat(originalBill?.total_amount || 0).toFixed(2)}</Text>
-                </View>
-                {originalBill?.discounts && originalBill.discounts.length > 0 && (() => {
-                  const activeDiscounts = originalBill.discounts.filter((d: any) => (parseFloat(d) || 0) > 0);
-                  let running = parseFloat(originalBill.total_amount || 0);
-                  return activeDiscounts.map((d: any, i: number) => {
-                    const pct = parseFloat(d) || 0;
-                    const discAmount = running * (pct / 100);
-                    running -= discAmount;
-                    const label = activeDiscounts.length > 1
-                      ? `${t.discountStep} ${i + 1} (${pct}%)`
-                      : `${t.discountStep} (${pct}%)`;
-                    return (
-                      <View key={i} style={styles.origFinancialRow}>
-                        <Text style={styles.origFinancialLabel}>{label}</Text>
-                        <Text style={styles.origFinancialValue}>
-                          - ₹{discAmount.toFixed(2)}
-                        </Text>
-                      </View>
-                    );
-                  });
-                })()}
-                <View style={styles.origFinancialRow}>
-                  <Text style={styles.origFinancialLabel}>Original Net Amount</Text>
-                  <Text style={[styles.origFinancialValue, { color: '#000000' }]}>₹{parseFloat(originalBill?.net_amount || 0).toFixed(2)}</Text>
-                </View>
-                {originalBill?.total_returned > 0 && (
-                  <>
-                    <View style={styles.origFinancialRow}>
-                      <Text style={styles.origFinancialLabel}>{t.returnsApplied}</Text>
-                      <Text style={styles.origFinancialValue}>
-                        - ₹{parseFloat(originalBill.total_returned).toFixed(2)}
-                      </Text>
-                    </View>
-                    <View style={[styles.origFinancialRow, { borderTopWidth: 1, borderTopColor: theme.colors.border, paddingTop: 6 }]}>
-                      <Text style={[styles.origFinancialLabel, { fontWeight: '700', color: '#000000' }]}>{t.adjustedBillAmount}</Text>
-                      <Text style={[styles.origFinancialValue, { fontWeight: '700', color: '#000000' }]}>
-                        ₹{parseFloat(originalBill.adjusted_net_amount).toFixed(2)}
-                      </Text>
-                    </View>
-                  </>
-                )}
-                <View style={styles.origFinancialRow}>
-                  <Text style={[styles.origFinancialLabel, { color: theme.colors.success }]}>{t.totalPaid}</Text>
-                  <Text style={[styles.origFinancialValue, { color: theme.colors.success }]}>
-                    ₹{parseFloat(originalBill?.total_paid || 0).toFixed(2)}
-                  </Text>
-                </View>
-                <View style={[styles.origFinancialRow, { borderTopWidth: 1, borderTopColor: theme.colors.border, paddingTop: 6 }]}>
-                  <Text style={[styles.origFinancialLabel, { fontWeight: '700' }]}>
-                    {t.outstanding}
-                  </Text>
-                  <Text style={[styles.origFinancialValue, { fontWeight: '700', color: (originalBill?.outstanding || 0) > 0 ? theme.colors.error : theme.colors.success }]}>
-                    ₹{parseFloat(originalBill?.outstanding || 0).toFixed(2)}
-                  </Text>
-                </View>
-              </View>
-            </ScrollView>
-
-            <TouchableOpacity
-              style={styles.closeOrigModalBtn}
-              onPress={() => setShowViewOriginalBillModal(false)}
-            >
-              <Text style={styles.closeOrigModalText}>{t.done}</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
       </Modal>
     </SafeAreaView>
   );
@@ -2145,53 +1749,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
   },
 
-  // Return bill UI & limits
-  originalBillHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 4,
-  },
-  viewOrigBillBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: theme.colors.surface,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: theme.borderRadius.sm,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  viewOrigBillBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: theme.colors.primary,
-  },
-  lockedPartyBadge: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: theme.colors.primary,
-    backgroundColor: theme.colors.surface,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  pickerDisabled: {
-    opacity: 0.85,
-    backgroundColor: '#F3F4F6',
-  },
-  returnItemLimitContainer: {
-    marginTop: 6,
-    width: '100%',
-  },
-  returnItemLimitText: {
-    fontSize: 11,
-    color: theme.colors.textSecondary,
-    fontWeight: '500',
-    flexWrap: 'wrap',
-    lineHeight: 16,
-  },
   inlineErrorBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2218,168 +1775,10 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     backgroundColor: '#FFF5F5',
   },
-  hasReturnsBadge: {
-    backgroundColor: theme.colors.surface,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  hasReturnsBadgeText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: theme.colors.primary,
-  },
-
-  // View Original Bill Modal
-  viewOrigModalOverlay: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
-  },
-  viewOrigModalCard: {
-    backgroundColor: '#fff',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    padding: theme.spacing.lg,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.15,
-    shadowRadius: 12,
-    elevation: 20,
-  },
-  viewOrigModalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
-    paddingBottom: 10,
-  },
-  viewOrigModalTitle: {
-    ...theme.typography.h2,
-    color: theme.colors.text,
-  },
-  viewOrigModalSubtitle: {
-    ...theme.typography.caption,
-    color: theme.colors.textSecondary,
-    marginTop: 2,
-  },
-  typeBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  typeBadgeText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#FFF',
-  },
-  origSectionHeader: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: theme.colors.textSecondary,
-    marginTop: 12,
-    marginBottom: 8,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  origItemRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: 8,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
-  },
-  origItemName: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: theme.colors.text,
-  },
-  origItemMeta: {
-    fontSize: 12,
-    color: theme.colors.textSecondary,
-    marginTop: 2,
-  },
-  origItemReturned: {
-    fontSize: 11,
-    color: theme.colors.error,
-    marginTop: 2,
-  },
-  origItemStatus: {
-    alignItems: 'flex-end',
-    justifyContent: 'center',
-    marginLeft: 10,
-  },
-  origItemReturnable: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: theme.colors.primary,
-  },
-  linkedReturnsContainer: {
-    backgroundColor: '#F9FAFB',
-    borderRadius: theme.borderRadius.md,
-    padding: 10,
-    marginTop: 10,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  linkedReturnRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 4,
-  },
-  linkedReturnTitle: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: theme.colors.text,
-  },
-  linkedReturnDate: {
+  roundOffHint: {
     fontSize: 11,
     color: theme.colors.textSecondary,
-  },
-  linkedReturnAmount: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: theme.colors.error,
-  },
-  origFinancialCard: {
-    backgroundColor: '#F9FAFB',
-    borderRadius: theme.borderRadius.md,
-    padding: 12,
-    marginTop: 12,
-    gap: 6,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  origFinancialRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  origFinancialLabel: {
-    fontSize: 13,
-    color: theme.colors.textSecondary,
-  },
-  origFinancialValue: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: theme.colors.text,
-  },
-  closeOrigModalBtn: {
-    backgroundColor: theme.colors.primary,
-    padding: 14,
-    borderRadius: theme.borderRadius.md,
-    alignItems: 'center',
-    marginTop: 14,
-  },
-  closeOrigModalText: {
-    color: '#FFF',
-    fontWeight: '700',
-    fontSize: 15,
+    marginBottom: 6,
   },
 });
 

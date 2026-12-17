@@ -15,6 +15,7 @@ import { theme } from '../../theme';
 import { Users, Plus, Search, X, Layers, Edit2, RotateCw, BookOpen } from 'lucide-react-native';
 import { PartyService, CategoryService } from '../../services/api';
 import LedgerHubModal from './LedgerHubModal';
+import PartyBillsModal, { PartySummary } from './PartyBillsModal';
 import Toast from 'react-native-toast-message';
 import { useLanguage } from '../../context/LanguageContext';
 
@@ -31,6 +32,9 @@ const ManagementScreen = () => {
 
   // Ledger state
   const [showLedgerHub, setShowLedgerHub] = useState(false);
+
+  // Party bills modal state
+  const [selectedPartyForBills, setSelectedPartyForBills] = useState<PartySummary | null>(null);
 
   // Form State
   const [editingItem, setEditingItem] = useState<any>(null);
@@ -139,27 +143,39 @@ const ManagementScreen = () => {
     setNewName('');
   };
 
-  const renderItem = ({ item }: { item: any }) => (
-    <View style={styles.card}>
-      <View style={styles.cardMain}>
-        <View style={styles.iconContainer}>
-          {activeTab === 'party' ? (
-            <Users size={20} color={theme.colors.primary} />
-          ) : (
-            <Layers size={20} color={theme.colors.primary} />
-          )}
+  const renderItem = ({ item }: { item: any }) => {
+    const isPartyTab = activeTab === 'party';
+    return (
+      <TouchableOpacity
+        style={styles.card}
+        activeOpacity={isPartyTab ? 0.7 : 1}
+        disabled={!isPartyTab}
+        onPress={() => {
+          if (isPartyTab) {
+            setSelectedPartyForBills({ id: item.id, name: item.name });
+          }
+        }}
+      >
+        <View style={styles.cardMain}>
+          <View style={styles.iconContainer}>
+            {isPartyTab ? (
+              <Users size={20} color={theme.colors.primary} />
+            ) : (
+              <Layers size={20} color={theme.colors.primary} />
+            )}
+          </View>
+          <View style={styles.info}>
+            <Text style={styles.itemName}>{item.name}</Text>
+          </View>
         </View>
-        <View style={styles.info}>
-          <Text style={styles.itemName}>{item.name}</Text>
+        <View style={styles.actions}>
+          <TouchableOpacity style={styles.actionButton} onPress={() => handleEditItem(item)}>
+            <Edit2 size={18} color={theme.colors.textSecondary} />
+          </TouchableOpacity>
         </View>
-      </View>
-      <View style={styles.actions}>
-        <TouchableOpacity style={styles.actionButton} onPress={() => handleEditItem(item)}>
-          <Edit2 size={18} color={theme.colors.textSecondary} />
-        </TouchableOpacity>
-      </View>
-    </View>
-  );
+      </TouchableOpacity>
+    );
+  };
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -328,6 +344,19 @@ const ManagementScreen = () => {
       <LedgerHubModal
         visible={showLedgerHub}
         onClose={() => setShowLedgerHub(false)}
+      />
+
+      {/* Party Bills Screen */}
+      <PartyBillsModal
+        visible={!!selectedPartyForBills}
+        party={selectedPartyForBills}
+        onClose={() => setSelectedPartyForBills(null)}
+        onPartyUpdated={(updated) => {
+          setSelectedPartyForBills(updated);
+          setData((prev) =>
+            prev.map((p) => (p.id === updated.id ? { ...p, name: updated.name } : p))
+          );
+        }}
       />
     </SafeAreaView>
   );

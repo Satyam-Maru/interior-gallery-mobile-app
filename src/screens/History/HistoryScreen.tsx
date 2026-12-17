@@ -14,7 +14,7 @@ import {
   Edit2, Plus, Trash2, Check
 } from 'lucide-react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
-import { BillService, PartyService, ProductService, CreatePaymentPayload, UpdateBillPayload } from '../../services/api';
+import { BillService, PartyService, ProductService, DashboardService, CreatePaymentPayload, UpdateBillPayload } from '../../services/api';
 import Toast from 'react-native-toast-message';
 import * as XLSX from 'xlsx';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -156,10 +156,18 @@ const HistoryScreen = () => {
 
   // ── Totals ───────────────────────────────────────────────
   const [totals, setTotals] = useState({ sales: 0, purchases: 0, net: 0 });
+  const [dashboardTotals, setDashboardTotals] = useState<{ sales: number; purchases: number; net: number } | null>(null);
+
+  const hasActiveFilters = activeFilter !== 'all' || selectedType !== null || selectedEntityId !== null;
 
   useEffect(() => { fetchData(); }, []);
 
   useEffect(() => {
+    if (!hasActiveFilters && dashboardTotals) {
+      setTotals(dashboardTotals);
+      return;
+    }
+
     let sales = 0;
     let purchases = 0;
 
@@ -186,7 +194,7 @@ const HistoryScreen = () => {
     }
 
     setTotals({ sales, purchases, net: sales - purchases });
-  }, [bills, selectedType]);
+  }, [bills, selectedType, hasActiveFilters, dashboardTotals]);
 
   useEffect(() => {
     const back = () => {
@@ -224,22 +232,33 @@ const HistoryScreen = () => {
   const fetchData = async (overrides?: any) => {
     try {
       setLoading(true);
+      const filter = overrides?.filter ?? activeFilter;
+      const type = overrides?.type !== undefined ? overrides.type : selectedType;
+      const entityId = overrides?.entityId !== undefined ? overrides.entityId : selectedEntityId;
+      const isUnfiltered = filter === 'all' && !type && !entityId;
+
       const params = {
         ...buildBillFilterParams(overrides),
         limit: PAGE_SIZE,
         offset: 0,
       };
 
-      const [billRes, entRes, prodRes] = await Promise.all([
+      const [billRes, entRes, prodRes, statsRes] = await Promise.all([
         BillService.getBills(params),
         PartyService.getParties(),
         ProductService.getProducts(),
+        isUnfiltered ? DashboardService.getStats() : Promise.resolve(null),
       ]);
       const pageBills = billRes.data ?? [];
       setBills(pageBills);
       setHasMore(pageBills.length === PAGE_SIZE);
       setParties(entRes.data);
       setProducts(prodRes.data);
+      if (statsRes?.data) {
+        const sales = Number(statsRes.data.totalSales ?? 0);
+        const purchases = Number(statsRes.data.totalPurchases ?? 0);
+        setDashboardTotals({ sales, purchases, net: sales - purchases });
+      }
     } catch {
       Toast.show({ type: 'error', text1: 'Fetch Failed', text2: 'Could not load bills' });
     } finally {
@@ -898,6 +917,16 @@ const HistoryScreen = () => {
                       );
                     });
                   })()}
+                  {Number(selectedBill.round_off || 0) !== 0 && (
+                    <View style={styles.amountRow}>
+                      <Text style={styles.amountLabel}>Round Off</Text>
+                      <Text style={styles.amountValue}>
+                        {Number(selectedBill.round_off) < 0
+                          ? `- ₹${Math.abs(Number(selectedBill.round_off)).toFixed(2)}`
+                          : `+ ₹${Number(selectedBill.round_off).toFixed(2)}`}
+                      </Text>
+                    </View>
+                  )}
                   <View style={[styles.amountRow, styles.amountTotalRow]}>
                     <Text style={[styles.amountTotalLabel, { color: '#000000' }]}>{selectedBill.total_returned > 0 ? 'Original Total' : t.netAmount}</Text>
                     <Text style={[styles.amountTotalValue, { color: '#000000' }]}>

@@ -62,6 +62,7 @@ export interface CreateBillPayload {
   sgst_percent?: number;
   invoice_number?: string;
   freight_charges?: number;
+  round_off?: number;
 }
 
 export interface UpdateBillPayload {
@@ -71,6 +72,7 @@ export interface UpdateBillPayload {
   discounts?: number[];
   bill_date?: string;
   note?: string | null;
+  round_off?: number;
 }
 
 export interface CreatePaymentPayload {
